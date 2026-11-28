@@ -469,7 +469,6 @@ if $claude_enabled && grep -q '^month=' "$CLAUDE_CACHE" 2>/dev/null; then
   echo "--Budget at start of today \$$claude_start $click"
   echo "--Spent today \$$claude_today $click"
   echo "--Month to date \$$claude_month of \$$VAR_CLAUDE_TOTAL $click"
-  echo "--Refresh $click"
 fi
 
 # Copilot AIC
@@ -483,7 +482,6 @@ if $copilot_stats_active; then
       *) echo "--$line $click" ;;
     esac
   done < "$COPILOT_STATS_CACHE"
-  echo "--Refresh $click"
 fi
 
 
