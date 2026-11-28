@@ -6,6 +6,7 @@
 
 CONFIG_DIR="$(cd "$(dirname "$0")" && pwd)"
 CACHE_DIR="$CONFIG_DIR/cache"
+LOGS_DIR="$CONFIG_DIR/logs"
 
 amph_active="$1"
 battery_state="$2"
@@ -20,7 +21,9 @@ outlook_count="${10:-0}"
 
 case "$claude_pct" in none|""|*[!0-9.]*) claude_pct=-1 ;; esac
 
-swift - <<SWIFT 2>/dev/null
+mkdir -p "$LOGS_DIR"
+
+swift - <<SWIFT 2>"$LOGS_DIR/render-icon-error.log"
 import AppKit
 
 let cacheDir = "$CACHE_DIR"
