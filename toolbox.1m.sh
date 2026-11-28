@@ -3,6 +3,7 @@
 # <xbar.desc>Gear menu: headset settings via headsetcontrol, and running keymap.</xbar.desc>
 # <xbar.dependencies>headsetcontrol</xbar.dependencies>
 # <xbar.var>string(VAR_GHE_HOST=""): GitHub Enterprise host for the notification badge. Leave empty to disable.</xbar.var>
+# <xbar.var>number(VAR_CLAUDE_TOTAL=0): Claude total in codeburn cost terms: balance you read on the billing page + codeburn month cost at that moment. 0 disables the row.</xbar.var>
 # <xbar.var>string(VAR_HOTSPOT_SSID=""): Name of your phone hotspot network. Its password is read from the Keychain (service xbar-wifi, account = name). Empty hides the row.</xbar.var>
 
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
@@ -23,6 +24,7 @@ AUDIO_DEVICE_CACHE="$CACHE_DIR/audio_device"
 NOTIF_CACHE="$CACHE_DIR/notifications.tsv"
 NOTIF_TTL=60         # unread GHE notifications: 1 minute
 NOTIF_HOST="${VAR_GHE_HOST:-}"
+CLAUDE_TTL=600       # Claude cost from codeburn: 10 minutes
 
 mkdir -p "$CACHE_DIR"
 
@@ -189,6 +191,28 @@ get_copilot_data() {
   disown $!
 }
 
+# Month-to-date and today's Claude cost from codeburn, cached as "month=<USD>" and "today=<USD>".
+get_claude_spend() {
+  $claude_enabled || return
+  if [ -f "$CLAUDE_CACHE" ] \
+      && [ $(( $(date +%s) - $(stat -f%m "$CLAUDE_CACHE") )) -lt $CLAUDE_TTL ]; then
+    return  # fresh
+  fi
+  [ -f "$CLAUDE_CACHE" ] || : > "$CLAUDE_CACHE"
+  (
+    out=$(codeburn status --format json 2>/dev/null | python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    print("month=%.2f" % d["month"]["cost"])
+    print("today=%.2f" % d["today"]["cost"])
+except Exception:
+    pass')
+    [ -n "$out" ] && echo "$out" > "${CLAUDE_CACHE}.tmp" && mv "${CLAUDE_CACHE}.tmp" "$CLAUDE_CACHE"
+  ) &
+  disown $!
+}
+
 # Unread count from the Dock badge of an app in this login session; 0 when not running or not badged.
 badge_count() {
   local asn label
@@ -254,7 +278,7 @@ get_teams_state() {
 # Returns composite icon as base64. Uses stale-while-revalidate (TTL 15 min).
 get_icon() {
   local amph_active="$1" battery_state="$2" wifi_state="$3" \
-        audio_state="$4" copilot_pct="$5" notif_active="$6" teams_badge="$7" mail_count="$8" outlook_count="$9"
+        audio_state="$4" copilot_pct="$5" notif_active="$6" teams_badge="$7" mail_count="$8" outlook_count="$9" claude_pct="${10}"
   local cache_key="bar"
 
   [ "$teams_badge"  != "none"         ] && cache_key="${cache_key}-teams-${teams_badge}"
@@ -266,6 +290,7 @@ get_icon() {
   if [ -n "$copilot_pct" ]; then
     cache_key="${cache_key}-copilot-$(printf "%.0f" "$copilot_pct")"
   fi
+  [ -n "$claude_pct" ] && cache_key="${cache_key}-claude-$(printf "%.0f" "$claude_pct")"
   [ "${mail_count:-0}${outlook_count:-0}" != 00 ] && cache_key="${cache_key}-mail-${mail_count:-0}-${outlook_count:-0}"
   [ "$battery_state" != "none" ] && cache_key="${cache_key}-${battery_state}"
 
@@ -280,14 +305,14 @@ get_icon() {
     # Stale: serve immediately, regenerate in background
     cat "$cache_file"
     ("$CONFIG_DIR/render-icon" "$amph_active" "$battery_state" "$wifi_state" \
-        "$audio_state" "${copilot_pct:-0}" "$notif_active" "$teams_badge" "${mail_count:-0}" "${outlook_count:-0}" \
+        "$audio_state" "${copilot_pct:-0}" "$notif_active" "$teams_badge" "${mail_count:-0}" "${outlook_count:-0}" "${claude_pct:-none}" \
       > "${cache_file}.tmp" && mv "${cache_file}.tmp" "$cache_file") &
     disown $!
   else
     # First run: block until generated
     local icon_b64
     icon_b64=$("$CONFIG_DIR/render-icon" "$amph_active" "$battery_state" \
-                 "$wifi_state" "$audio_state" "${copilot_pct:-0}" "$notif_active" "$teams_badge" "${mail_count:-0}" "${outlook_count:-0}")
+                 "$wifi_state" "$audio_state" "${copilot_pct:-0}" "$notif_active" "$teams_badge" "${mail_count:-0}" "${outlook_count:-0}" "${claude_pct:-none}")
     if [ -n "$icon_b64" ]; then
       echo "$icon_b64" > "$cache_file"
       echo "$icon_b64"
@@ -320,6 +345,21 @@ setting_var() {
   printf '%s' "$v"
 }
 
+VAR_CLAUDE_TOTAL=$(setting_var VAR_CLAUDE_TOTAL)
+claude_enabled=false
+case "${VAR_CLAUDE_TOTAL:-}" in ""|0|0.0|0.00|*[!0-9.]*) ;; *) claude_enabled=true ;; esac
+CLAUDE_CACHE="$CACHE_DIR/claude_codeburn.txt"
+claude_pct=""
+if $claude_enabled; then
+  get_claude_spend
+  if [ -s "$CLAUDE_CACHE" ]; then
+    # Donut: today's cost as a share of the budget at the start of today (total - month before today).
+    claude_pct=$(awk -F= -v t="$VAR_CLAUDE_TOTAL" '
+      /^month=/ { m = $2 } /^today=/ { d = $2 }
+      END { if (d + 0 <= 0) print ""; else { s = t - m + d; if (s <= 0) print 100; else { p = d / s * 100; if (p > 100) p = 100; printf "%.1f", p } } }' "$CLAUDE_CACHE")
+  fi
+fi
+
 mail_count=$(badge_count com.apple.mail)
 outlook_count=$(badge_count com.microsoft.Outlook)
 
@@ -345,7 +385,7 @@ if $hide_all; then
   # Only the battery survives (render-icon shows it regardless when nothing else is showing).
   icon_b64=$(get_icon false "$battery_state" connected none "" false none)
 else
-  icon_b64=$(get_icon "$amph_active" "$battery_state" "$wifi_state" "$audio_state" "$copilot_pct" "$notif_active" "$teams_badge" "$mail_count" "$outlook_count")
+  icon_b64=$(get_icon "$amph_active" "$battery_state" "$wifi_state" "$audio_state" "$copilot_pct" "$notif_active" "$teams_badge" "$mail_count" "$outlook_count" "$claude_pct")
 fi
 echo "| image=$icon_b64"
 
@@ -404,6 +444,20 @@ fi
 # Mail and Outlook unread rows, hidden when nothing is unread
 [ "${mail_count:-0}" -gt 0 ] && echo "Mail ($mail_count unread) | bash='$0' param1=run param2=mail terminal=false refresh=true"
 [ "${outlook_count:-0}" -gt 0 ] && echo "Outlook ($outlook_count unread) | bash='$0' param1=run param2=outlook terminal=false refresh=true"
+
+# Claude: what is left of the total, and the budget at the start of today
+if $claude_enabled && grep -q '^month=' "$CLAUDE_CACHE" 2>/dev/null; then
+  read -r claude_month claude_today < <(awk -F= '/^month=/ { m = $2 } /^today=/ { d = $2 } END { printf "%.2f %.2f\n", m + 0, d + 0 }' "$CLAUDE_CACHE")
+  read -r claude_left claude_start < <(awk -v t="$VAR_CLAUDE_TOTAL" -v m="$claude_month" -v d="$claude_today" \
+    'BEGIN { printf "%.2f %.2f\n", t - m, t - m + d }')
+  case "$claude_left" in
+    -*) echo "Claude over by \$${claude_left#-}" ;;
+    *) echo "Claude \$$claude_left left" ;;
+  esac
+  echo "--Budget at start of today \$$claude_start"
+  echo "--Spent today \$$claude_today"
+  echo "--Month to date \$$claude_month of \$$VAR_CLAUDE_TOTAL"
+fi
 
 # Copilot AIC
 if $copilot_stats_active; then

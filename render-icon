@@ -1,6 +1,6 @@
 #!/bin/bash
 # Generates the composite toolbar icon and prints base64 PNG to stdout.
-# Usage: render-icon <amph_active> <battery_state: none|battery-N|charging-N> <wifi_state> <audio_state> <copilot_pct> [github] [teams: none|away|unread|awayunread] [mail_count] [outlook_count]
+# Usage: render-icon <amph_active> <battery_state: none|battery-N|charging-N> <wifi_state> <audio_state> <copilot_pct> [github] [teams: none|away|unread|awayunread] [mail_count] [outlook_count] [claude_pct|none]
 # copilot_pct: daily Copilot usage percentage; the donut is drawn when > 0.
 
 CONFIG_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -16,6 +16,8 @@ github_active="$6"
 teams_state="${7:-none}"
 mail_count="${8:-0}"
 outlook_count="${9:-0}"
+claude_pct="${10:-none}"
+case "$claude_pct" in none|""|*[!0-9.]*) claude_pct=-1 ;; esac
 
 
 mkdir -p "$LOGS_DIR"
@@ -33,6 +35,7 @@ let githubActive = $([[ "$github_active" == "true" ]] && echo "true" || echo "fa
 let teamsState = "$teams_state"
 let mailCount: Int = $mail_count
 let outlookCount: Int = $outlook_count
+let claudePct: Double = $claude_pct
 
 let isDark = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
 let iconColor = isDark ? NSColor.white : NSColor.black
@@ -137,6 +140,7 @@ if audioState != "none" {
 let copilotW = copilotPct > 0 ? 36 : 0
 
 var mail: NSBitmapImageRep? = nil
+let claudeW = claudePct >= 0 ? 36 : 0
 var mailW = 0
 if mailCount + outlookCount > 0 {
     mail = loadIcon("mail")
@@ -162,13 +166,13 @@ if teamsAway || teamsUnread {
 // The battery only shows below 75% on battery power, or when nothing else is showing.
 let batteryLevel = Int(batteryState.split(separator: "-").last ?? "0") ?? 0
 let lowOnBattery = batteryState.hasPrefix("battery-") && batteryLevel < 75
-let otherIcons = awakeW > 0 || wifiW > 0 || audioW > 0 || copilotW > 0 || mailW > 0 || githubW > 0 || teamsW > 0
+let otherIcons = awakeW > 0 || wifiW > 0 || audioW > 0 || copilotW > 0 || claudeW > 0 || mailW > 0 || githubW > 0 || teamsW > 0
 let batteryW = (batteryState != "none" && (lowOnBattery || !otherIcons)) ? 51 : 0
 let gap = 32
 var totalW = 0
 func addW(_ w: Int) { if w > 0 { totalW += (totalW > 0 ? gap : 0) + w } }
 // The battery is the leftmost icon
-addW(batteryW); addW(awakeW); addW(wifiW); addW(audioW); addW(copilotW); addW(mailW); addW(githubW); addW(teamsW)
+addW(batteryW); addW(awakeW); addW(wifiW); addW(audioW); addW(copilotW); addW(claudeW); addW(mailW); addW(githubW); addW(teamsW)
 if totalW == 0 { totalW = 2 }  // nothing to show (no battery): a blank image instead of a crash
 
 let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: totalW, pixelsHigh: canvasH, bitsPerSample: 8,
@@ -291,6 +295,12 @@ if copilotW > 0 {
     if xPos > 0 { xPos += gap }
     drawDonut(copilotPct, at: xPos)
     xPos += copilotW
+}
+
+if claudeW > 0 {
+    if xPos > 0 { xPos += gap }
+    drawDonut(claudePct, at: xPos)
+    xPos += claudeW
 }
 
 let redBadge = (fill: NSColor(red: 230/255, green: 40/255, blue: 40/255, alpha: 1),
