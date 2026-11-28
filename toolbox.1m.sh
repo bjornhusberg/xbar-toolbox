@@ -162,45 +162,38 @@ get_audio_state() {
 
 # Fetches Copilot AIC data into cache files. Non-blocking: triggers background
 # refresh on cache miss and returns immediately using whatever is cached.
+fetch_copilot_now() {
+  local output first_line percentage
+  output=$("$COPILOT" --xbar 2>/dev/null)
+  first_line=$(echo "$output" | head -1)
+  if [[ "$first_line" == percentage=* ]]; then
+    percentage="${first_line#percentage=}"
+    # The toolbar donut is only drawn from COPILOT_ICON_MIN_PCT usage; the stats rows always show.
+    awk -v p="$percentage" -v min="$COPILOT_ICON_MIN_PCT" 'BEGIN { exit !(p + 0 >= min) }' || percentage=""
+    echo "$percentage" > "${COPILOT_PCT_CACHE}.tmp" && mv "${COPILOT_PCT_CACHE}.tmp" "$COPILOT_PCT_CACHE"
+    echo "$output" | tail -n +2 > "${COPILOT_STATS_CACHE}.tmp" && mv "${COPILOT_STATS_CACHE}.tmp" "$COPILOT_STATS_CACHE"
+  else
+    printf '' > "$COPILOT_PCT_CACHE"
+    printf '' > "$COPILOT_STATS_CACHE"
+  fi
+}
+
+# Non-blocking: refreshes the Copilot cache in the background when it is stale.
 get_copilot_data() {
   if [ -f "$COPILOT_PCT_CACHE" ] \
       && [ $(( $(date +%s) - $(stat -f%m "$COPILOT_PCT_CACHE") )) -lt $COPILOT_TTL ]; then
     return  # fresh
   fi
-  # Ensure cache files exist so callers can read them while we refresh
   [ -f "$COPILOT_PCT_CACHE" ]   || printf '' > "$COPILOT_PCT_CACHE"
   [ -f "$COPILOT_STATS_CACHE" ] || printf '' > "$COPILOT_STATS_CACHE"
-  (
-    local output first_line percentage
-    output=$("$COPILOT" --xbar 2>/dev/null)
-    first_line=$(echo "$output" | head -1)
-    if [[ "$first_line" == percentage=* ]]; then
-      percentage="${first_line#percentage=}"
-      # The toolbar donut is only drawn from COPILOT_ICON_MIN_PCT usage; the stats rows always show.
-      awk -v p="$percentage" -v min="$COPILOT_ICON_MIN_PCT" 'BEGIN { exit !(p + 0 >= min) }' || percentage=""
-      echo "$percentage" > "${COPILOT_PCT_CACHE}.tmp" \
-        && mv "${COPILOT_PCT_CACHE}.tmp" "$COPILOT_PCT_CACHE"
-      echo "$output" | tail -n +2 \
-        > "${COPILOT_STATS_CACHE}.tmp" \
-        && mv "${COPILOT_STATS_CACHE}.tmp" "$COPILOT_STATS_CACHE"
-    else
-      printf '' > "$COPILOT_PCT_CACHE"
-      printf '' > "$COPILOT_STATS_CACHE"
-    fi
-  ) &
+  (fetch_copilot_now) &
   disown $!
 }
 
 # Month-to-date and today's Claude cost from codeburn, cached as "month=<USD>" and "today=<USD>".
-get_claude_spend() {
-  $claude_enabled || return
-  if [ -f "$CLAUDE_CACHE" ] \
-      && [ $(( $(date +%s) - $(stat -f%m "$CLAUDE_CACHE") )) -lt $CLAUDE_TTL ]; then
-    return  # fresh
-  fi
-  [ -f "$CLAUDE_CACHE" ] || : > "$CLAUDE_CACHE"
-  (
-    out=$(codeburn status --format json 2>/dev/null | python3 -c '
+fetch_claude_now() {
+  local out
+  out=$(codeburn status --format json 2>/dev/null | python3 -c '
 import json, sys
 try:
     d = json.load(sys.stdin)
@@ -208,8 +201,17 @@ try:
     print("today=%.2f" % d["today"]["cost"])
 except Exception:
     pass')
-    [ -n "$out" ] && echo "$out" > "${CLAUDE_CACHE}.tmp" && mv "${CLAUDE_CACHE}.tmp" "$CLAUDE_CACHE"
-  ) &
+  [ -n "$out" ] && echo "$out" > "${CLAUDE_CACHE}.tmp" && mv "${CLAUDE_CACHE}.tmp" "$CLAUDE_CACHE"
+}
+
+get_claude_spend() {
+  $claude_enabled || return
+  if [ -f "$CLAUDE_CACHE" ] \
+      && [ $(( $(date +%s) - $(stat -f%m "$CLAUDE_CACHE") )) -lt $CLAUDE_TTL ]; then
+    return  # fresh
+  fi
+  [ -f "$CLAUDE_CACHE" ] || : > "$CLAUDE_CACHE"
+  (fetch_claude_now) &
   disown $!
 }
 
@@ -345,6 +347,13 @@ setting_var() {
   printf '%s' "$v"
 }
 
+if [ "$1" = "stats" ]; then
+  fetch_copilot_now
+  CLAUDE_CACHE="$CACHE_DIR/claude_codeburn.txt"
+  case "$(setting_var VAR_CLAUDE_TOTAL)" in ""|0|0.0|0.00|*[!0-9.]*) ;; *) fetch_claude_now ;; esac
+  exit 0
+fi
+
 VAR_CLAUDE_TOTAL=$(setting_var VAR_CLAUDE_TOTAL)
 claude_enabled=false
 case "${VAR_CLAUDE_TOTAL:-}" in ""|0|0.0|0.00|*[!0-9.]*) ;; *) claude_enabled=true ;; esac
@@ -446,22 +455,35 @@ fi
 [ "${outlook_count:-0}" -gt 0 ] && echo "Outlook ($outlook_count unread) | bash='$0' param1=run param2=outlook terminal=false refresh=true"
 
 # Claude: what is left of the total, and the budget at the start of today
+claude_stats_shown=false
 if $claude_enabled && grep -q '^month=' "$CLAUDE_CACHE" 2>/dev/null; then
+  claude_stats_shown=true
   read -r claude_month claude_today < <(awk -F= '/^month=/ { m = $2 } /^today=/ { d = $2 } END { printf "%.2f %.2f\n", m + 0, d + 0 }' "$CLAUDE_CACHE")
   read -r claude_left claude_start < <(awk -v t="$VAR_CLAUDE_TOTAL" -v m="$claude_month" -v d="$claude_today" \
     'BEGIN { printf "%.2f %.2f\n", t - m, t - m + d }')
+  click="| bash='$0' param1=stats terminal=false refresh=true"
   case "$claude_left" in
-    -*) echo "Claude over by \$${claude_left#-}" ;;
-    *) echo "Claude \$$claude_left left" ;;
+    -*) echo "Claude over by \$${claude_left#-} $click" ;;
+    *) echo "Claude \$$claude_left left $click" ;;
   esac
-  echo "--Budget at start of today \$$claude_start"
-  echo "--Spent today \$$claude_today"
-  echo "--Month to date \$$claude_month of \$$VAR_CLAUDE_TOTAL"
+  echo "--Budget at start of today \$$claude_start $click"
+  echo "--Spent today \$$claude_today $click"
+  echo "--Month to date \$$claude_month of \$$VAR_CLAUDE_TOTAL $click"
+  echo "--Refresh $click"
 fi
 
 # Copilot AIC
 if $copilot_stats_active; then
-  cat "$COPILOT_STATS_CACHE"
+  click="| bash='$0' param1=stats terminal=false refresh=true"
+  echo "Copilot AIC $click"
+  while IFS= read -r line; do
+    case "$line" in
+      ---) echo "-----" ;;
+      "") ;;
+      *) echo "--$line $click" ;;
+    esac
+  done < "$COPILOT_STATS_CACHE"
+  echo "--Refresh $click"
 fi
 
 
