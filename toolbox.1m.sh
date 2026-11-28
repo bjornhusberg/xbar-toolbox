@@ -3,6 +3,9 @@
 # <xbar.desc>Gear menu: headset settings via headsetcontrol, and running keymap.</xbar.desc>
 # <xbar.dependencies>headsetcontrol</xbar.dependencies>
 # <xbar.var>string(VAR_GHE_HOST=""): GitHub Enterprise host for the notification badge. Leave empty to disable.</xbar.var>
+# <xbar.var>number(VAR_CLAUDE_CREDIT=0): Prepaid Claude credit in USD that you want to track. 0 disables the Claude row.</xbar.var>
+# <xbar.var>string(VAR_HOTSPOT_SSID=""): Name of your phone hotspot network. Its password is read from the Keychain (service xbar-wifi, account = name). Empty hides the row.</xbar.var>
+# <xbar.var>string(VAR_CLAUDE_CREDIT_SINCE=""): Date the credit started counting, YYYY-MM-DD. Empty means the 1st of this month.</xbar.var>
 
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
@@ -22,6 +25,8 @@ AUDIO_DEVICE_CACHE="$CACHE_DIR/audio_device"
 NOTIF_CACHE="$CACHE_DIR/notifications.tsv"
 NOTIF_TTL=60         # unread GHE notifications: 1 minute
 NOTIF_HOST="${VAR_GHE_HOST:-}"
+CLAUDE_TTL=600       # Claude spend: 10 minutes
+CLAUDE_PRICES="$CONFIG_DIR/claude-prices.json"
 
 mkdir -p "$CACHE_DIR"
 
@@ -62,6 +67,8 @@ SWIFT
     ghclear)
       # Marks every notification on host $2 as read, then empties the local list so the icon goes away.
       GH_HOST="$2" gh api --method PUT notifications >/dev/null && : > "$NOTIF_CACHE" ;;
+    mail) open -a Mail ;;
+    outlook) open -a "Microsoft Outlook" ;;
     teams)
       # `open -a` needs no Automation permission (AppleScript does, per account); `open -b` does not raise it.
       # Failures are kept in $CACHE_DIR/action.log, since click actions otherwise discard their output.
@@ -186,6 +193,147 @@ get_copilot_data() {
   disown $!
 }
 
+# Prints "spent=<USD>", "today=0|1" and "est_today=<USD>", or "error=<reason>".
+# spent is billed cost since $1 (YYYY-MM-DD) for completed UTC days only. est_today prices today's tokens
+# per model using $CLAUDE_PRICES. The Admin key comes from the Keychain (service xbar-claude-admin).
+fetch_claude_spend() {
+  python3 - "$1" "$CLAUDE_PRICES" <<'PY'
+import json, os, re, subprocess, sys, urllib.error, urllib.parse, urllib.request
+from datetime import datetime, timezone
+from decimal import Decimal
+
+since, prices_path = sys.argv[1], sys.argv[2]
+if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", since):
+    print("error=VAR_CLAUDE_CREDIT_SINCE must be YYYY-MM-DD"); sys.exit(0)
+
+key = os.environ.get("ANTHROPIC_ADMIN_KEY", "")
+if not key:
+    r = subprocess.run(["security", "find-generic-password", "-s", "xbar-claude-admin", "-a", "anthropic", "-w"],
+                       capture_output=True, text=True)
+    key = r.stdout.strip() if r.returncode == 0 else ""
+if not key:
+    print("error=no admin key in the Keychain (service xbar-claude-admin)"); sys.exit(0)
+
+base = os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com").rstrip("/")
+
+def get(path, query):
+    req = urllib.request.Request(base + path + "?" + urllib.parse.urlencode(query),
+                                 headers={"x-api-key": key, "anthropic-version": "2023-06-01"})
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        return json.load(resp)
+
+try:
+    spent = Decimal(0)
+    if since < datetime.now(timezone.utc).strftime("%Y-%m-%d"):
+        page = None
+        for _ in range(60):
+            query = {"starting_at": since + "T00:00:00Z", "limit": "31"}
+            if page:
+                query["page"] = page
+            body = get("/v1/organizations/cost_report", query)
+            for bucket in body.get("data", []):
+                for item in bucket.get("results", []):
+                    spent += Decimal(item["amount"])
+            if not body.get("has_more"):
+                break
+            page = body.get("next_page")
+
+    midnight = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+    usage = get("/v1/organizations/usage_report/messages",
+                {"starting_at": midnight.strftime("%Y-%m-%dT%H:%M:%SZ"), "bucket_width": "1h", "limit": "24",
+                 "group_by[]": "model"})
+    per_model = {}
+    for bucket in usage.get("data", []):
+        for r in bucket.get("results", []):
+            t = per_model.setdefault(r.get("model") or "unknown", dict.fromkeys(["in", "hit", "w5", "w1", "out"], 0))
+            cc = r.get("cache_creation") or {}
+            t["in"] += r.get("uncached_input_tokens", 0)
+            t["hit"] += r.get("cache_read_input_tokens", 0)
+            t["w5"] += cc.get("ephemeral_5m_input_tokens", 0)
+            t["w1"] += cc.get("ephemeral_1h_input_tokens", 0)
+            t["out"] += r.get("output_tokens", 0)
+    prices = json.load(open(prices_path)).get("models", {}) if os.path.exists(prices_path) else {}
+    est = Decimal(0)
+    for model, t in per_model.items():
+        if not any(t.values()):
+            continue
+        match = max((k for k in prices if model == k or model.startswith(k + "-")), key=len, default=None)
+        if match is None:
+            print("error=no price for " + model); sys.exit(0)
+        p = {k: Decimal(str(v)) for k, v in prices[match].items()}
+        est += (t["in"] * p["input"] + t["hit"] * p["hit"] + t["w5"] * p["w5"] + t["w1"] * p["w1"]
+                + t["out"] * p["output"]) / 1000000
+    today = 1 if any(any(t.values()) for t in per_model.values()) else 0
+except urllib.error.HTTPError as e:
+    print("error=admin key rejected (HTTP %d)" % e.code if e.code in (401, 403) else "error=HTTP %d" % e.code); sys.exit(0)
+except Exception as e:
+    print("error=" + type(e).__name__); sys.exit(0)
+print("spent=%.2f" % (spent / 100))  # cost amounts are cents
+print("today=%d" % today)
+print("est_today=%.2f" % est)
+PY
+}
+
+# Refreshes $CLAUDE_PRICES (USD per million tokens, per model) from Anthropic's pricing page at most once a day.
+# A page that doesn't parse as expected leaves the previous table in place.
+refresh_claude_prices() {
+  [ -f "$CLAUDE_PRICES" ] && [ $(( $(date +%s) - $(stat -f%m "$CLAUDE_PRICES") )) -lt 86400 ] && return
+  python3 - "$CLAUDE_PRICES" <<'PY' 2>/dev/null
+import html, json, re, sys, urllib.request
+from datetime import date
+
+url = "https://platform.claude.com/docs/en/about-claude/pricing"
+page = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "xbar-toolbox"}), timeout=30)
+page = page.read().decode("utf-8", "replace")
+models = {}
+for table in re.findall(r"<table.*?</table>", page, re.S):
+    if "Prompt caching" not in table:
+        continue
+    for row in re.findall(r"<tr.*?</tr>", table, re.S):
+        text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", row)))
+        name = re.search(r"Claude ([A-Za-z]+ \d+(?:\.\d+)?)", text)
+        values = [float(v) for v in re.findall(r"\$(\d+(?:\.\d+)?)", text)]
+        if not name or len(values) < 5:
+            continue
+        model_id = "claude-" + name.group(1).lower().replace(" ", "-").replace(".", "-")
+        models.setdefault(model_id, dict(zip(["input", "output", "w5", "w1", "hit"], values[:5])))
+if len(models) < 15 or not all(v > 0 for m in models.values() for v in m.values()):
+    sys.exit(1)  # unexpected page: keep the existing table
+tmp = sys.argv[1] + ".tmp"
+json.dump({"updated": date.today().isoformat(), "source": url, "models": models}, open(tmp, "w"), indent=1)
+import os; os.replace(tmp, sys.argv[1])
+PY
+}
+
+# Refreshes the cached Claude figures in the background; shows whatever is cached meanwhile.
+get_claude_spend() {
+  $claude_enabled || return
+  if [ -f "$CLAUDE_CACHE" ] \
+      && [ $(( $(date +%s) - $(stat -f%m "$CLAUDE_CACHE") )) -lt $CLAUDE_TTL ]; then
+    return  # fresh
+  fi
+  [ -f "$CLAUDE_CACHE" ] || : > "$CLAUDE_CACHE"
+  (
+    refresh_claude_prices
+    out=$(fetch_claude_spend "$claude_since" 2>/dev/null)
+    [ -n "$out" ] && echo "$out" > "${CLAUDE_CACHE}.tmp" && mv "${CLAUDE_CACHE}.tmp" "$CLAUDE_CACHE"
+  ) &
+  disown $!
+}
+
+# Unread count from the Dock badge of an app in this login session; 0 when not running or not badged.
+badge_count() {
+  local asn label
+  asn=$(lsappinfo find bundleid="$1" 2>/dev/null)
+  [ -n "$asn" ] || { echo 0; return; }
+  label=$(lsappinfo info -only StatusLabel -app "$asn" 2>/dev/null | sed -nE 's/.*"label"="([^"]*)".*/\1/p')
+  case "$label" in
+    ""|0) echo 0 ;;
+    *[!0-9]*) echo 1 ;;  # a badge without a number (e.g. a dot)
+    *) echo "$label" ;;
+  esac
+}
+
 # Unread GitHub Enterprise notifications, cached as "title<TAB>repo<TAB>web url".
 # Non-blocking: refreshes in the background when the cache is stale.
 get_notifications() {
@@ -238,7 +386,7 @@ get_teams_state() {
 # Returns composite icon as base64. Uses stale-while-revalidate (TTL 15 min).
 get_icon() {
   local amph_active="$1" battery_state="$2" wifi_state="$3" \
-        audio_state="$4" copilot_pct="$5" notif_active="$6" teams_badge="$7"
+        audio_state="$4" copilot_pct="$5" notif_active="$6" teams_badge="$7" claude_pct="$8" mail_count="$9" outlook_count="${10}"
   local cache_key="bar"
 
   [ "$teams_badge"  != "none"         ] && cache_key="${cache_key}-teams-${teams_badge}"
@@ -250,6 +398,8 @@ get_icon() {
   if [ -n "$copilot_pct" ]; then
     cache_key="${cache_key}-copilot-$(printf "%.0f" "$copilot_pct")"
   fi
+  [ -n "$claude_pct" ] && cache_key="${cache_key}-claude-$(printf "%.0f" "$claude_pct")"
+  [ "${mail_count:-0}${outlook_count:-0}" != 00 ] && cache_key="${cache_key}-mail-${mail_count:-0}-${outlook_count:-0}"
   [ "$battery_state" != "none" ] && cache_key="${cache_key}-${battery_state}"
 
   local cache_file="$CACHE_DIR/${cache_key}.b64"
@@ -263,14 +413,14 @@ get_icon() {
     # Stale: serve immediately, regenerate in background
     cat "$cache_file"
     ("$CONFIG_DIR/render-icon" "$amph_active" "$battery_state" "$wifi_state" \
-        "$audio_state" "${copilot_pct:-0}" "$notif_active" "$teams_badge" \
+        "$audio_state" "${copilot_pct:-0}" "$notif_active" "$teams_badge" "${claude_pct:-none}" "${mail_count:-0}" "${outlook_count:-0}" \
       > "${cache_file}.tmp" && mv "${cache_file}.tmp" "$cache_file") &
     disown $!
   else
     # First run: block until generated
     local icon_b64
     icon_b64=$("$CONFIG_DIR/render-icon" "$amph_active" "$battery_state" \
-                 "$wifi_state" "$audio_state" "${copilot_pct:-0}" "$notif_active" "$teams_badge")
+                 "$wifi_state" "$audio_state" "${copilot_pct:-0}" "$notif_active" "$teams_badge" "${claude_pct:-none}" "${mail_count:-0}" "${outlook_count:-0}")
     if [ -n "$icon_b64" ]; then
       echo "$icon_b64" > "$cache_file"
       echo "$icon_b64"
@@ -295,6 +445,34 @@ copilot_pct=$(tr -d '[:space:]' < "$COPILOT_PCT_CACHE" 2>/dev/null)
 copilot_stats_active=false
 [ -s "$COPILOT_STATS_CACHE" ] && copilot_stats_active=true
 
+# xbar passes its settings as environment variables, but only for the settings it knew when it loaded
+# the plugin, so fall back to its saved settings file.
+claude_var() {
+  local v="${!1:-}"
+  [ -n "$v" ] || v=$(sed -n "s/.*\"$1\": *\"\{0,1\}\([^\",}]*\).*/\1/p" "$0.vars.json" 2>/dev/null | head -1)
+  printf '%s' "$v"
+}
+VAR_CLAUDE_CREDIT=$(claude_var VAR_CLAUDE_CREDIT)
+VAR_CLAUDE_CREDIT_SINCE=$(claude_var VAR_CLAUDE_CREDIT_SINCE)
+
+claude_enabled=false
+case "${VAR_CLAUDE_CREDIT:-}" in ""|0|0.0|0.00|*[!0-9.]*) ;; *) claude_enabled=true ;; esac
+if $claude_enabled; then
+  claude_since="${VAR_CLAUDE_CREDIT_SINCE:-$(date +%Y-%m-01)}"
+  CLAUDE_CACHE="$CACHE_DIR/claude_spend_${claude_since}.txt"  # per start date, so changing it refetches
+  get_claude_spend
+fi
+
+claude_pct=""
+if $claude_enabled && [ -s "$CLAUDE_CACHE" ] && grep -q '^today=1' "$CLAUDE_CACHE"; then
+  claude_pct=$(awk -F= -v b="$VAR_CLAUDE_CREDIT" '
+    /^est_today=/ { e = $2 }
+    END { t = b + e; if (t <= 0) { print 0 } else { p = e / t * 100; if (p > 100) p = 100; printf "%.1f", p } }' "$CLAUDE_CACHE")
+fi
+
+mail_count=$(badge_count com.apple.mail)
+outlook_count=$(badge_count com.microsoft.Outlook)
+
 get_notifications
 notif_active=false
 [ -n "$NOTIF_HOST" ] && [ -s "$NOTIF_CACHE" ] && notif_active=true
@@ -317,7 +495,7 @@ if $hide_all; then
   # Only the battery survives (render-icon shows it regardless when nothing else is showing).
   icon_b64=$(get_icon false "$battery_state" connected none "" false none)
 else
-  icon_b64=$(get_icon "$amph_active" "$battery_state" "$wifi_state" "$audio_state" "$copilot_pct" "$notif_active" "$teams_badge")
+  icon_b64=$(get_icon "$amph_active" "$battery_state" "$wifi_state" "$audio_state" "$copilot_pct" "$notif_active" "$teams_badge" "$claude_pct" "$mail_count" "$outlook_count")
 fi
 echo "| image=$icon_b64"
 
@@ -373,9 +551,29 @@ if [ -n "$teams_availability" ]; then
   fi
 fi
 
+# Mail and Outlook unread rows, hidden when nothing is unread
+[ "${mail_count:-0}" -gt 0 ] && echo "Mail ($mail_count unread) | bash='$0' param1=run param2=mail terminal=false refresh=true"
+[ "${outlook_count:-0}" -gt 0 ] && echo "Outlook ($outlook_count unread) | bash='$0' param1=run param2=outlook terminal=false refresh=true"
+
 # Copilot AIC
 if $copilot_stats_active; then
   cat "$COPILOT_STATS_CACHE"
+fi
+
+# Claude: the credit setting is the remaining balance; the budget at the start of today is that plus today's estimated spend
+if $claude_enabled && [ -s "$CLAUDE_CACHE" ]; then
+  claude_line=$(head -1 "$CLAUDE_CACHE")
+  case "$claude_line" in
+    spent=*)
+      claude_est=$(awk -F= '/^est_today=/ { print $2 }' "$CLAUDE_CACHE")
+      claude_est=${claude_est:-0.00}
+      claude_budget=$(awk -v b="$VAR_CLAUDE_CREDIT" -v e="$claude_est" 'BEGIN { printf "%.2f", b + e }')
+      echo "Claude \$$VAR_CLAUDE_CREDIT left"
+      echo "--Budget at start of today \$$claude_budget"
+      echo "--Spent today ~\$$claude_est (estimate)"
+      ;;
+    error=*) echo "Claude: ${claude_line#error=}" ;;
+  esac
 fi
 
 echo "---"
@@ -398,14 +596,12 @@ if $amph_running; then
   echo "$label | bash='$0' param1=run param2=awake terminal=false refresh=true"
 fi
 
-# Mobile hotspot
-wifi_label="Mobile hotspot"
-wifi_action="param2=wifi param3=VIRU2"
+# Mobile hotspot: disconnect when on it, otherwise connect to the configured network
 if [ "$(route -n get default 2>/dev/null | awk '/gateway:/ {print $2}')" = "172.20.10.1" ]; then
-  wifi_label="Mobile hotspot ✓"
-  wifi_action="param2=wifi-disconnect"
+  echo "Mobile hotspot ✓ | bash='$0' param1=run param2=wifi-disconnect terminal=false refresh=true"
+elif [ -n "$(claude_var VAR_HOTSPOT_SSID)" ]; then
+  echo "Mobile hotspot | bash='$0' param1=run param2=wifi param3=$(claude_var VAR_HOTSPOT_SSID) terminal=false refresh=true"
 fi
-echo "$wifi_label | bash='$0' param1=run $wifi_action terminal=false refresh=true"
 
 # Low power mode
 if pmset -g | grep -Eq 'lowpowermode[[:space:]]+1'; then
