@@ -496,17 +496,8 @@ fi
 
 # Copilot AIC
 if $copilot_stats_active; then
-  click="| bash='$0' param1=stats terminal=false refresh=true"
-  echo "Copilot AIC $click"
-  while IFS= read -r line; do
-    case "$line" in
-      ---) echo "-----" ;;
-      "") ;;
-      *) echo "--$line $click" ;;
-    esac
-  done < "$COPILOT_STATS_CACHE"
+  echo "$COPILOT_STATS_CACHE"
 fi
-
 
 echo "---"
 
