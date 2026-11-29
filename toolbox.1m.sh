@@ -163,18 +163,41 @@ get_audio_state() {
 # Fetches Copilot AIC data into cache files. Non-blocking: triggers background
 # refresh on cache miss and returns immediately using whatever is cached.
 fetch_copilot_now() {
-  local output first_line percentage
-  output=$("$COPILOT" --xbar 2>/dev/null)
-  first_line=$(echo "$output" | head -1)
-  if [[ "$first_line" == percentage=* ]]; then
-    percentage="${first_line#percentage=}"
-    # The toolbar donut is only drawn from COPILOT_ICON_MIN_PCT usage; the stats rows always show.
-    awk -v p="$percentage" -v min="$COPILOT_ICON_MIN_PCT" 'BEGIN { exit !(p + 0 >= min) }' || percentage=""
-    echo "$percentage" > "${COPILOT_PCT_CACHE}.tmp" && mv "${COPILOT_PCT_CACHE}.tmp" "$COPILOT_PCT_CACHE"
-    echo "$output" | tail -n +2 > "${COPILOT_STATS_CACHE}.tmp" && mv "${COPILOT_STATS_CACHE}.tmp" "$COPILOT_STATS_CACHE"
-  else
-    printf '' > "$COPILOT_PCT_CACHE"
-    printf '' > "$COPILOT_STATS_CACHE"
+  local json
+  json=$("$COPILOT" --json 2>/dev/null)
+  COPILOT_JSON="$json" python3 - "$COPILOT_PCT_CACHE.tmp" "$COPILOT_STATS_CACHE.tmp" "$COPILOT_ICON_MIN_PCT" <<'PYEOF'
+import json, os, sys
+pct_path, stats_path, min_pct = sys.argv[1], sys.argv[2], float(sys.argv[3])
+
+def amount(v):
+    return "over budget by %s AIC" % format(-v, ",.0f") if round(v) < 0 else format(v, ",.0f") + " AIC"
+
+try:
+    d = json.loads(os.environ.get("COPILOT_JSON", ""))
+except ValueError:
+    d = {}
+if not d or d.get("used_today", 0) <= 0:
+    open(pct_path, "w").close(); open(stats_path, "w").close()
+    sys.exit(0)
+pct = d["used_today_pct"]
+# The toolbar donut is only drawn from min_pct usage; the stats rows always show.
+open(pct_path, "w").write("%.6f\n" % pct if pct >= min_pct else "")
+lines = [
+    "%s · working day %d of %d" % (d["month"], d["worked_days"], d["days_total"]),
+    "---",
+    "Monthly budget: %s AIC" % format(d["monthly_budget"], ","),
+    "Used this month: %s AIC (%.0f%%)" % (format(d["used_month"], ",.0f"), d["used_month_pct"]),
+    "Remaining: " + amount(d["remaining_month"]),
+    "---",
+    "Baseline per working day: %s AIC" % format(d["ideal_daily"], ",.0f"),
+    "Today's budget: %s AIC" % format(d["todays_budget"], ",.0f"),
+    "Used today: %s AIC (%.0f%%)" % (format(d["used_today"], ",.0f"), pct),
+    "Remaining: " + amount(d["remaining_today"]),
+]
+open(stats_path, "w").write("\n".join(lines) + "\n")
+PYEOF
+  if [ -f "$COPILOT_PCT_CACHE.tmp" ] && [ -f "$COPILOT_STATS_CACHE.tmp" ]; then
+    mv "$COPILOT_PCT_CACHE.tmp" "$COPILOT_PCT_CACHE"; mv "$COPILOT_STATS_CACHE.tmp" "$COPILOT_STATS_CACHE"
   fi
 }
 
