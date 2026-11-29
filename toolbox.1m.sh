@@ -183,16 +183,17 @@ pct = d["used_today_pct"]
 # The toolbar donut is only drawn from min_pct usage; the stats rows always show.
 open(pct_path, "w").write("%.6f\n" % pct if pct >= min_pct else "")
 lines = [
-    "%s · working day %d of %d" % (d["month"], d["worked_days"], d["days_total"]),
-    "---",
-    "Monthly budget: %s AIC" % format(d["monthly_budget"], ","),
-    "Used this month: %s AIC (%.0f%%)" % (format(d["used_month"], ",.0f"), d["used_month_pct"]),
-    "Remaining: " + amount(d["remaining_month"]),
-    "---",
-    "Baseline per working day: %s AIC" % format(d["ideal_daily"], ",.0f"),
-    "Today's budget: %s AIC" % format(d["todays_budget"], ",.0f"),
-    "Used today: %s AIC (%.0f%%)" % (format(d["used_today"], ",.0f"), pct),
-    "Remaining: " + amount(d["remaining_today"]),
+    "Copilot (%d%)" % (d["used_today_pct"]),
+    "-- %s · working day %d of %d | refresh=true" % (d["month"], d["worked_days"], d["days_total"]),
+    "-- --- | refresh=true",
+    "-- Monthly budget: %s AIC | refresh=true" % format(d["monthly_budget"], ","),
+    "-- Used this month: %s AIC (%.0f%%) | refresh=true" % (format(d["used_month"], ",.0f"), d["used_month_pct"]),
+    "-- Remaining: " + amount(d["remaining_month"]) + " | refresh=true",
+    "-- --- | refresh=true",
+    "-- Baseline per working day: %s AIC | refresh=true" % format(d["ideal_daily"], ",.0f"),
+    "-- Today's budget: %s AIC | refresh=true" % format(d["todays_budget"], ",.0f"),
+    "-- Used today: %s AIC (%.0f%%) | refresh=true" % (format(d["used_today"], ",.0f"), pct),
+    "-- Remaining: " + amount(d["remaining_today"] + " | refresh=true",
 ]
 open(stats_path, "w").write("\n".join(lines) + "\n")
 PYEOF
@@ -496,7 +497,7 @@ fi
 
 # Copilot AIC
 if $copilot_stats_active; then
-  echo "$COPILOT_STATS_CACHE"
+  cat "$COPILOT_STATS_CACHE"
 fi
 
 echo "---"
