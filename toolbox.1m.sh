@@ -290,15 +290,18 @@ get_teams_state() {
   # Teams logs the state at least every 5 minutes, so anything older is stale. Its log timestamps do not
   # match the system clock, so compare the state line with the last line of the same file, and use the
   # file's mtime to see that Teams is still writing.
-  local logged last
+  local logged last state
   [ $(( $(date +%s) - $(stat -f%m "$log") )) -lt 600 ] || return
   last=$(tail -n 1 "$log" | cut -c1-19)
   logged=$(date -j -f "%Y-%m-%dT%H:%M:%S" "${line:0:19}" +%s 2>/dev/null) || return
   last=$(date -j -f "%Y-%m-%dT%H:%M:%S" "$last" +%s 2>/dev/null) || return
   [ $(( last - logged )) -lt 600 ] || return
-  local state
-  state=$(echo "$line" | sed -nE 's/^[^{]*\{ availability: ([^P][A-Za-z]+), unread notification count: ([0-9]+) \}.*/\1\t\2/p')
-  echo "$state"
+  local incall=$(pmset -g assertions | grep -i "Microsoft Teams.*Call in progress")
+  if [ -n "$incall" ]; then
+    echo "$line" | sed -nE 's/^[^{]*\{ availability: ([^P][A-Za-z]+), unread notification count: ([0-9]+) \}.*/Available\t\2/p'
+  else
+    echo "$line" | sed -nE 's/^[^{]*\{ availability: ([^P][A-Za-z]+), unread notification count: ([0-9]+) \}.*/\1\t\2/p'
+  fi
 }
 
 # Returns composite icon as base64. Uses stale-while-revalidate (TTL 15 min).
@@ -355,6 +358,7 @@ if pgrep -x -u "$(id -u)" Amphetamine >/dev/null; then
   is_amphetamine_active && amph_active=true
 fi
 
+foreground=$(lsappinfo info -only name "$(lsappinfo front)")
 battery_state=$(get_battery_state)
 wifi_state=$(get_wifi_state)
 audio_state=$(get_audio_state)
