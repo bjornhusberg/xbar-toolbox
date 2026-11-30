@@ -186,7 +186,7 @@ pct = d["used_today_pct"]
 # The toolbar donut is only drawn from min_pct usage; the stats rows always show.
 open(pct_path, "w").write("%.6f\n" % pct if pct >= min_pct else "")
 lines = [
-    "Copilot (%d%)" % (d["used_today_pct"]),
+    "Copilot (%d%% used)" % (d["used_today_pct"]),
     "-- %s · working day %d of %d | refresh=true" % (d["month"], d["worked_days"], d["days_total"]),
     "-- --- | refresh=true",
     "-- Monthly budget: %s AIC | refresh=true" % format(d["monthly_budget"], ","),
@@ -196,7 +196,7 @@ lines = [
     "-- Baseline per working day: %s AIC | refresh=true" % format(d["ideal_daily"], ",.0f"),
     "-- Today's budget: %s AIC | refresh=true" % format(d["todays_budget"], ",.0f"),
     "-- Used today: %s AIC (%.0f%%) | refresh=true" % (format(d["used_today"], ",.0f"), pct),
-    "-- Remaining: " + amount(d["remaining_today"] + " | refresh=true",
+    "-- Remaining: " + amount(d["remaining_today"]) + " | refresh=true",
 ]
 open(stats_path, "w").write("\n".join(lines) + "\n")
 PYEOF
@@ -483,7 +483,6 @@ if $notif_active; then
   done < "$NOTIF_CACHE"
   echo "-- ---"
   echo "--Clear all | bash='$0' param1=run param2=ghclear param3=$NOTIF_HOST terminal=false refresh=true"
-  echo "---"
 fi
 
 # Teams info row
