@@ -412,7 +412,7 @@ if $claude_enabled; then
 fi
 
 mail_foreground=$(echo "$foreground_app" | grep "\"Mail\"")
-if [-z "$mail_foreground" ]; then
+if [ -z "$mail_foreground" ]; then
   mail_count=$(badge_count com.apple.mail)
 fi
 
