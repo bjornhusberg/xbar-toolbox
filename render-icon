@@ -17,6 +17,7 @@ teams_state="${7:-none}"
 mail_count="${8:-0}"
 outlook_count="${9:-0}"
 claude_pct="${10:-none}"
+lowpower_active="${11}"
 case "$claude_pct" in none|""|*[!0-9.]*) claude_pct=-1 ;; esac
 
 
@@ -36,11 +37,13 @@ let teamsState = "$teams_state"
 let mailCount: Int = $mail_count
 let outlookCount: Int = $outlook_count
 let claudePct: Double = $claude_pct
+let lowpowerActive = $([[ "$lowpower_active" == "true" ]] && echo "true" || echo "false")
 
 let isDark = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
 let iconColor = isDark ? NSColor.white : NSColor.black
 let disabledColor = isDark ? NSColor(red: 0.7, green: 0.7, blue: 0.7, alpha: 0.8) :
     NSColor(red: 0.3, green: 0.3, blue: 0.3, alpha: 0.8)
+let batteryColor = lowpowerActive ? NSColor(red: 0.2, green: 1, blue: 0.2, alpha: 1) : iconColor;
 
 // Base icons are SF Symbols, drawn on first use and kept in the cache folder as icon-<name>.b64.
 let symbolSpecs: [String: (symbol: String, pointSize: CGFloat)] = [
@@ -172,7 +175,7 @@ let gap = 32
 var totalW = 0
 func addW(_ w: Int) { if w > 0 { totalW += (totalW > 0 ? gap : 0) + w } }
 // The battery is the leftmost icon
-addW(batteryW); addW(awakeW); addW(wifiW); addW(audioW); addW(copilotW); addW(claudeW); addW(mailW); addW(githubW); addW(teamsW)
+addW(batteryW); addW(awakeW); addW(wifiW); addW(audioW); addW(copilotW); addW(claudeW); addW(mailW); addW(githubW); addW(teamsW);
 if totalW == 0 { totalW = 2 }  // nothing to show (no battery): a blank image instead of a crash
 
 let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: totalW, pixelsHigh: canvasH, bitsPerSample: 8,
@@ -199,7 +202,8 @@ if batteryW > 0 {
     let level = batteryLevel
     let charging = batteryState.hasPrefix("charging")
     let batH = 24, by = (canvasH - batH) / 2
-    iconColor.setStroke(); iconColor.setFill()
+    iconColor.setStroke(); 
+    iconColor.setFill()
     let body = NSRect(x: xPos + 1, y: by + 1, width: 44, height: 22)
     let outline = NSBezierPath(roundedRect: body, xRadius: 6, yRadius: 6)
     outline.lineWidth = 2
@@ -207,6 +211,7 @@ if batteryW > 0 {
     NSBezierPath(roundedRect: NSRect(x: xPos + 47, y: by + 8, width: 4, height: 8), xRadius: 2, yRadius: 2).fill()
     let fillW = Int(36.0 * Double(level) / 100)
     if fillW > 0 {
+        batteryColor.setFill()
         NSBezierPath(roundedRect: NSRect(x: xPos + 5, y: by + 5, width: max(fillW, 3), height: 14), xRadius: 2, yRadius: 2).fill()
     }
     if charging {
@@ -229,7 +234,7 @@ if batteryW > 0 {
         outsideFill.appendRect(fillRect)
         outsideFill.windingRule = .evenOdd
         outsideFill.setClip()
-        iconColor.setFill()
+        batteryColor.setFill()
         bolt.fill()
         NSGraphicsContext.restoreGraphicsState()
     }

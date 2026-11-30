@@ -310,7 +310,9 @@ get_teams_state() {
 # Returns composite icon as base64. Uses stale-while-revalidate (TTL 15 min).
 get_icon() {
   local amph_active="$1" battery_state="$2" wifi_state="$3" \
-        audio_state="$4" copilot_pct="$5" notif_active="$6" teams_badge="$7" mail_count="$8" outlook_count="$9" claude_pct="${10}"
+        audio_state="$4" copilot_pct="$5" notif_active="$6" \
+        teams_badge="$7" mail_count="$8" outlook_count="$9" \
+        claude_pct="${10}" lowpower_active="${11}"
   local cache_key="bar"
 
   [ "$teams_badge"  != "none"         ] && cache_key="${cache_key}-teams-${teams_badge}"
@@ -319,6 +321,7 @@ get_icon() {
   [ "$wifi_state"    = "disconnected" ] && cache_key="${cache_key}-wifi"
   [ "$wifi_state"    = "hotspot"      ] && cache_key="${cache_key}-hotspot"
   [ "$audio_state"  != "none"         ] && cache_key="${cache_key}-${audio_state}"
+  [ "$lowpower_active" = "true"         ] && cache_key="${cache_key}-lowpower"
   if [ -n "$copilot_pct" ]; then
     cache_key="${cache_key}-copilot-$(printf "%.0f" "$copilot_pct")"
   fi
@@ -337,14 +340,18 @@ get_icon() {
     # Stale: serve immediately, regenerate in background
     cat "$cache_file"
     ("$CONFIG_DIR/render-icon" "$amph_active" "$battery_state" "$wifi_state" \
-        "$audio_state" "${copilot_pct:-0}" "$notif_active" "$teams_badge" "${mail_count:-0}" "${outlook_count:-0}" "${claude_pct:-none}" \
+        "$audio_state" "${copilot_pct:-0}" "$notif_active" \
+        "$teams_badge" "${mail_count:-0}" "${outlook_count:-0}" \
+        "${claude_pct:-none}" "${lowpower_active:false}"\
       > "${cache_file}.tmp" && mv "${cache_file}.tmp" "$cache_file") &
     disown $!
   else
     # First run: block until generated
     local icon_b64
     icon_b64=$("$CONFIG_DIR/render-icon" "$amph_active" "$battery_state" \
-                 "$wifi_state" "$audio_state" "${copilot_pct:-0}" "$notif_active" "$teams_badge" "${mail_count:-0}" "${outlook_count:-0}" "${claude_pct:-none}")
+                 "$wifi_state" "$audio_state" "${copilot_pct:-0}" "$notif_active" \
+                 "$teams_badge" "${mail_count:-0}" "${outlook_count:-0}" \
+                 "${claude_pct:-none}" "${lowpower_active:false}")
     if [ -n "$icon_b64" ]; then
       echo "$icon_b64" > "$cache_file"
       echo "$icon_b64"
@@ -369,6 +376,10 @@ get_copilot_data
 copilot_pct=$(tr -d '[:space:]' < "$COPILOT_PCT_CACHE" 2>/dev/null)
 copilot_stats_active=false
 [ -s "$COPILOT_STATS_CACHE" ] && copilot_stats_active=true
+lowpower_active=false
+if pmset -g | grep -Eq 'lowpowermode[[:space:]]+1'; then
+  lowpower_active=true
+fi
 
 # xbar passes its settings as environment variables, but only for the settings it knew when it loaded
 # the plugin, so fall back to its saved settings file.
@@ -435,7 +446,7 @@ if $hide_all; then
   # Only the battery survives (render-icon shows it regardless when nothing else is showing).
   icon_b64=$(get_icon false "$battery_state" connected none "" false none)
 else
-  icon_b64=$(get_icon "$amph_active" "$battery_state" "$wifi_state" "$audio_state" "$copilot_pct" "$notif_active" "$teams_badge" "$mail_count" "$outlook_count" "$claude_pct")
+  icon_b64=$(get_icon "$amph_active" "$battery_state" "$wifi_state" "$audio_state" "$copilot_pct" "$notif_active" "$teams_badge" "$mail_count" "$outlook_count" "$claude_pct" "$lowpower_active")
 fi
 echo "| image=$icon_b64"
 
@@ -545,7 +556,7 @@ elif [ -n "$(setting_var VAR_HOTSPOT_SSID)" ]; then
 fi
 
 # Low power mode
-if pmset -g | grep -Eq 'lowpowermode[[:space:]]+1'; then
+if $lowpower_active; then
   echo "Low power ✓ | bash='$0' param1=run param2=lowpower param3=0 terminal=false refresh=true"
 else
   echo "Low power | bash='$0' param1=run param2=lowpower param3=1 terminal=false refresh=true"
