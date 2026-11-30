@@ -376,9 +376,17 @@ get_copilot_data
 copilot_pct=$(tr -d '[:space:]' < "$COPILOT_PCT_CACHE" 2>/dev/null)
 copilot_stats_active=false
 [ -s "$COPILOT_STATS_CACHE" ] && copilot_stats_active=true
+pmout=$(pmset -g batt 2>/dev/null)
+battery_percent=$(echo "$pmout" | grep -Eo '[0-9]+%' | head -1 | tr -d '%')
+battery_remaining=$(echo "$pmout" | grep -Eo '[0-9]+:[0-9]+ remaining' | head -1)
+battery_discharging=$(echo "$pmout" | grep "'Battery Power'")
 lowpower_active=false
-if pmset -g | grep -Eq 'lowpowermode[[:space:]]+1'; then
-  lowpower_active=true
+lowpower_available=false
+if [ -n "$battery_discharging" ]; then
+  lowpower_available=true
+  if pmset -g | grep -Eq 'lowpowermode[[:space:]]+1'; then
+    lowpower_active=true
+  fi
 fi
 
 # xbar passes its settings as environment variables, but only for the settings it knew when it loaded
@@ -453,10 +461,7 @@ echo "| image=$icon_b64"
 echo "---"
 
 # Battery status
-pmout=$(pmset -g batt 2>/dev/null)
-battery_percent=$(echo "$pmout" | grep -Eo '[0-9]+%' | head -1 | tr -d '%')
-battery_remaining=$(echo "$pmout" | grep -Eo '[0-9]+:[0-9]+ remaining' | head -1)
-if echo "$pmout" | grep -q "'Battery Power'"; then
+if [ -n "battery_discharging" ]; then
   if [ -n "$battery_remaining" ]; then
     echo "Battery: $battery_percent% ($battery_remaining) | refresh=true"
   else
@@ -527,6 +532,10 @@ if $copilot_stats_active; then
   cat "$COPILOT_STATS_CACHE"
 fi
 
+if pgrep -x -u "$(id -u)" "Docker Desktop" >/dev/null 2>/dev/null; then
+  echo "Docker | bash='open' param1='-a' param2='Docker Desktop'"
+fi
+
 echo "---"
 
 # Lock screen
@@ -555,10 +564,12 @@ elif [ -n "$(setting_var VAR_HOTSPOT_SSID)" ]; then
 fi
 
 # Low power mode
-if $lowpower_active; then
-  echo "Low power ✓ | bash='$0' param1=run param2=lowpower param3=0 terminal=false refresh=true"
-else
-  echo "Low power | bash='$0' param1=run param2=lowpower param3=1 terminal=false refresh=true"
+if $lowpower_available; then
+  if $lowpower_active; then
+    echo "Low power ✓ | bash='$0' param1=run param2=lowpower param3=0 terminal=false refresh=true"
+  else
+    echo "Low power | bash='$0' param1=run param2=lowpower param3=1 terminal=false refresh=true"
+  fi
 fi
 
 # Hide all toolbar icons except the battery

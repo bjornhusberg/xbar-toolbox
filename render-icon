@@ -216,13 +216,14 @@ if batteryW > 0 {
     }
     if charging {
         let cx = Double(xPos) + 23, cy = Double(by) + 12
+        let zoom = 1.3
         let bolt = NSBezierPath()
-        bolt.move(to: NSPoint(x: cx + 1.5, y: cy + 7.5))
-        bolt.line(to: NSPoint(x: cx - 4.5, y: cy - 0.5))
-        bolt.line(to: NSPoint(x: cx - 0.5, y: cy - 0.5))
-        bolt.line(to: NSPoint(x: cx - 1.5, y: cy - 7.5))
-        bolt.line(to: NSPoint(x: cx + 4.5, y: cy + 0.5))
-        bolt.line(to: NSPoint(x: cx + 0.5, y: cy + 0.5))
+        bolt.move(to: NSPoint(x: cx + 1.5*zoom, y: cy + 7.5*zoom))
+        bolt.line(to: NSPoint(x: cx - 4.5*zoom, y: cy - 0.5*zoom))
+        bolt.line(to: NSPoint(x: cx - 0.5*zoom, y: cy - 0.5*zoom))
+        bolt.line(to: NSPoint(x: cx - 1.5*zoom, y: cy - 7.5*zoom))
+        bolt.line(to: NSPoint(x: cx + 4.5*zoom, y: cy + 0.5*zoom))
+        bolt.line(to: NSPoint(x: cx + 0.5*zoom, y: cy + 0.5*zoom))
         bolt.close()
         // Solid bolt: a hole where the fill is behind it, the icon colour where the battery is empty.
         NSGraphicsContext.current?.compositingOperation = .clear
