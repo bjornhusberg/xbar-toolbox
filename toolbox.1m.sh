@@ -488,7 +488,7 @@ fi
 
 # Teams info row
 if [ -n "$teams_availability" ]; then
-  status=$(echo "$teams_availability" | sed -E 's/([a-z])([A-Z])/\1 \2/g')
+  status=$(echo "$teams_availability" | sed -E 's/([A-Z])/ \1/g' | sed -E 's/^ //g')
   if [ "$status" = "Available" ]; then
     if [ "$teams_unread" -gt "0" ]; then
       echo "Teams ($teams_unread unread) | bash='$0' param1=run param2=teams terminal=false refresh=true"
