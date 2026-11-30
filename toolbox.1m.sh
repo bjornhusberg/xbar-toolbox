@@ -13,6 +13,7 @@ KEYMAP="$HOME/bin/keymap"
 COPILOT="$HOME/bin/copilot-aic"
 CONFIG_DIR="$HOME/.config/xbar-toolbox"
 CACHE_DIR="$CONFIG_DIR/cache"
+LOGS_DIR="$CONFIG_DIR/logs"
 HIDE_FLAG="$CONFIG_DIR/.hide-all"  # present = toolbar shows only the battery
 CACHE_TTL=900        # composite icon: 15 minutes
 COPILOT_TTL=600      # copilot data: 10 minutes
@@ -27,6 +28,7 @@ NOTIF_HOST="${VAR_GHE_HOST:-}"
 CLAUDE_TTL=600       # Claude cost from codeburn: 10 minutes
 
 mkdir -p "$CACHE_DIR"
+mkdir -p "$LOGS_DIR"
 
 # Actions are run by xbar as: toolbox.sh run <args...>
 if [ "$1" = "run" ]; then
@@ -55,7 +57,8 @@ SWIFT
     mute) osascript -e "set volume with output muted" ;;
     unmute) osascript -e "set volume without output muted" ;;
     lowpower)
-      osascript -e "do shell script \"pmset -a lowpowermode $2\" with administrator privileges" ;;
+      # sudoer NOPASSWD!
+      osascript -e "do shell script \"sudo pmset -b lowpowermode $2\"" ;;
     awake)
       if [ "$(osascript -e 'tell application "Amphetamine" to session is active')" = "true" ]; then
         osascript -e 'tell application "Amphetamine" to end session'
@@ -70,8 +73,8 @@ SWIFT
     teams)
       # `open -a` needs no Automation permission (AppleScript does, per account); `open -b` does not raise it.
       # Failures are kept in $CACHE_DIR/action.log, since click actions otherwise discard their output.
-      open -a "Microsoft Teams" 2>>"$CACHE_DIR/action.log" \
-        || osascript -e 'tell application id "com.microsoft.teams2" to activate' 2>>"$CACHE_DIR/action.log" ;;
+      open -a "Microsoft Teams" 2>>"$LOGS_DIR/action.log" \
+        || osascript -e 'tell application id "com.microsoft.teams2" to activate' 2>>"$LOGS_DIR/action.log" ;;
     hide)
       if [ -f "$HIDE_FLAG" ]; then rm -f "$HIDE_FLAG"; else : > "$HIDE_FLAG"; fi ;;
   esac >/dev/null 2>&1
@@ -543,16 +546,16 @@ fi
 
 # Low power mode
 if pmset -g | grep -Eq 'lowpowermode[[:space:]]+1'; then
-  echo "Low power mode ✓ | bash='$0' param1=run param2=lowpower param3=0 terminal=false refresh=true"
+  echo "Low power ✓ | bash='$0' param1=run param2=lowpower param3=0 terminal=false refresh=true"
 else
-  echo "Low power mode | bash='$0' param1=run param2=lowpower param3=1 terminal=false refresh=true"
+  echo "Low power | bash='$0' param1=run param2=lowpower param3=1 terminal=false refresh=true"
 fi
 
 # Hide all toolbar icons except the battery
 if $hide_all; then
-  echo "No icons ✓ | bash='$0' param1=run param2=hide terminal=false refresh=true"
+  echo "Zen mode ✓ | bash='$0' param1=run param2=hide terminal=false refresh=true"
 else
-  echo "No icons | bash='$0' param1=run param2=hide terminal=false refresh=true"
+  echo "Zen mode | bash='$0' param1=run param2=hide terminal=false refresh=true"
 fi
 
 echo "---"
