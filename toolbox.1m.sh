@@ -358,7 +358,7 @@ if pgrep -x -u "$(id -u)" Amphetamine >/dev/null; then
   is_amphetamine_active && amph_active=true
 fi
 
-foreground=$(lsappinfo info -only name "$(lsappinfo front)")
+foreground_app=$(lsappinfo info -only name "$(lsappinfo front)")
 battery_state=$(get_battery_state)
 wifi_state=$(get_wifi_state)
 audio_state=$(get_audio_state)
@@ -397,23 +397,33 @@ if $claude_enabled; then
   fi
 fi
 
-mail_count=$(badge_count com.apple.mail)
-outlook_count=$(badge_count com.microsoft.Outlook)
+mail_foreground=$(echo "$foreground_app" | grep "\"Mail\"")
+if [-z "$mail_foreground" ]; then
+  mail_count=$(badge_count com.apple.mail)
+fi
+
+outlook_foreground=$(echo "$foreground_app" | grep "\"Microsoft Outlook\"")
+if [ -z "$outlook_foreground" ]; then
+  outlook_count=$(badge_count com.microsoft.Outlook)
+fi
 
 get_notifications
 notif_active=false
 [ -n "$NOTIF_HOST" ] && [ -s "$NOTIF_CACHE" ] && notif_active=true
 
-teams_state=$(get_teams_state)
-IFS=$'\t' read -r teams_availability teams_unread <<< "$teams_state"
-# Teams icon state: none | away (amber badge) | unread (bubble icon) | awayunread (both).
-teams_badge=none
-case "$teams_availability" in
-  ""|Available|AvailableIdle|InACall) ;;
-  *) teams_badge=away ;;
-esac
-if [ "${teams_unread:-0}" -gt 0 ]; then
-  if [ "$teams_badge" = away ]; then teams_badge=awayunread; else teams_badge=unread; fi
+teams_foreground=$(echo "$foreground_app" | grep "\"Microsoft Teams\"")
+if [ -z "$teams_foreground" ]; then
+  teams_state=$(get_teams_state)
+  IFS=$'\t' read -r teams_availability teams_unread <<< "$teams_state"
+  # Teams icon state: none | away (amber badge) | unread (bubble icon) | awayunread (both).
+  teams_badge=none
+  case "$teams_availability" in
+    ""|Available|AvailableIdle|InACall) ;;
+    *) teams_badge=away ;;
+  esac
+  if [ "${teams_unread:-0}" -gt 0 ]; then
+    if [ "$teams_badge" = away ]; then teams_badge=awayunread; else teams_badge=unread; fi
+  fi
 fi
 
 hide_all=false
@@ -467,13 +477,13 @@ if [ -n "$teams_availability" ]; then
   status=$(echo "$teams_availability" | sed -E 's/([a-z])([A-Z])/\1 \2/g')
   if [ "$status" = "Available" ]; then
     if [ "$teams_unread" -gt "0" ]; then
-      echo "Teams ($teams_unread unread) | bash='$0' param1=run param2=teams terminal=false"
+      echo "Teams ($teams_unread unread) | bash='$0' param1=run param2=teams terminal=false refresh=true"
     fi
   else
     if [ "$teams_unread" -gt "0" ]; then
-      echo "Teams ($teams_unread unread) - $status | bash='$0' param1=run param2=teams terminal=false"
+      echo "Teams ($teams_unread unread) - $status | bash='$0' param1=run param2=teams terminal=false refresh=true"
     else
-      echo "Teams - $status | bash='$0' param1=run param2=teams terminal=false"
+      echo "Teams - $status | bash='$0' param1=run param2=teams terminal=false refresh=true"
     fi
   fi
 fi
