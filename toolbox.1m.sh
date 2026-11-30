@@ -298,7 +298,7 @@ get_teams_state() {
   [ $(( last - logged )) -lt 600 ] || return
   local incall=$(pmset -g assertions | grep -i "Microsoft Teams.*Call in progress")
   if [ -n "$incall" ]; then
-    echo "$line" | sed -nE 's/^[^{]*\{ availability: ([^P][A-Za-z]+), unread notification count: ([0-9]+) \}.*/Available\t\2/p'
+    echo "$line" | sed -nE 's/^[^{]*\{ availability: ([^P][A-Za-z]+), unread notification count: ([0-9]+) \}.*/InACall\t\2/p'
   else
     echo "$line" | sed -nE 's/^[^{]*\{ availability: ([^P][A-Za-z]+), unread notification count: ([0-9]+) \}.*/\1\t\2/p'
   fi
@@ -409,7 +409,7 @@ IFS=$'\t' read -r teams_availability teams_unread <<< "$teams_state"
 # Teams icon state: none | away (amber badge) | unread (bubble icon) | awayunread (both).
 teams_badge=none
 case "$teams_availability" in
-  ""|Available|AvailableIdle) ;;
+  ""|Available|AvailableIdle|InACall) ;;
   *) teams_badge=away ;;
 esac
 if [ "${teams_unread:-0}" -gt 0 ]; then
