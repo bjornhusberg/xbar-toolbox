@@ -4,6 +4,10 @@
 //       Prints the composite toolbar icon as a base64 PNG.
 //   audio-state
 //       Prints none (muted), speaker or headphones for the default output device.
+//   copilot-stats <pct_file> <stats_file> <min_pct>
+//       Reads copilot-aic --json on stdin and writes the donut percentage and the menu rows.
+//   codeburn-totals
+//       Reads codeburn status --format json on stdin and prints month= and today= costs.
 //   wifi-off
 //       Disassociates from the current Wi-Fi network.
 //   lock
@@ -369,6 +373,81 @@ func audioState() -> String {
     return isSpeaker ? "speaker" : "headphones"
 }
 
+// MARK: - Usage figures (copilot-aic and codeburn JSON)
+
+func jsonObject(_ data: Data) -> [String: Any] {
+    (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+}
+
+func number(_ d: [String: Any], _ key: String) -> Double? {
+    (d[key] as? NSNumber)?.doubleValue
+}
+
+// Thousands separators with no decimals, like Python's format(x, ",.0f").
+func grouped(_ v: Double) -> String {
+    let whole = v.rounded(.toNearestOrEven)
+    let digits = Array(String(Int(whole).magnitude))
+    var out = ""
+    for (i, c) in digits.enumerated() {
+        if i > 0 && (digits.count - i) % 3 == 0 { out.append(",") }
+        out.append(c)
+    }
+    return (whole < 0 ? "-" : "") + out
+}
+
+// Reads copilot-aic --json from stdin and writes the donut percentage and the menu rows to two files.
+// Same output as the Python it replaces: an empty pair of files when there is no usage yet.
+func copilotStats(pctPath: String, statsPath: String, minPct: Double) {
+    let d = jsonObject(FileHandle.standardInput.readDataToEndOfFile())
+    guard let usedToday = number(d, "used_today"), usedToday > 0 else {
+        try? "".write(toFile: pctPath, atomically: true, encoding: .utf8)
+        try? "".write(toFile: statsPath, atomically: true, encoding: .utf8)
+        return
+    }
+    guard let pct = number(d, "used_today_pct"), let month = d["month"] as? String,
+          let workedDays = number(d, "worked_days"), let daysTotal = number(d, "days_total"),
+          let monthlyBudget = number(d, "monthly_budget"), let usedMonth = number(d, "used_month"),
+          let usedMonthPct = number(d, "used_month_pct"), let remainingMonth = number(d, "remaining_month"),
+          let idealDaily = number(d, "ideal_daily"), let todaysBudget = number(d, "todays_budget"),
+          let remainingToday = number(d, "remaining_today") else {
+        exit(1)  // a field is missing: write nothing, so the plugin keeps its previous figures
+    }
+
+    func percent(_ v: Double) -> String { String(format: "%.0f", v) }
+    func amount(_ v: Double) -> String {
+        v.rounded(.toNearestOrEven) < 0 ? "over budget by \(grouped(-v)) AIC" : "\(grouped(v)) AIC"
+    }
+
+    // The toolbar donut is only drawn from minPct usage; the stats rows always show.
+    let donut = pct >= minPct ? String(format: "%.6f\n", pct) : ""
+    try? donut.write(toFile: pctPath, atomically: true, encoding: .utf8)
+
+    let lines = [
+        "Copilot (\(Int(pct))% used)",
+        "-- \(month) · working day \(Int(workedDays)) of \(Int(daysTotal)) | refresh=true",
+        "-- --- | refresh=true",
+        "-- Monthly budget: \(grouped(monthlyBudget)) AIC | refresh=true",
+        "-- Used this month: \(grouped(usedMonth)) AIC (\(percent(usedMonthPct))%) | refresh=true",
+        "-- Remaining: \(amount(remainingMonth)) | refresh=true",
+        "-- --- | refresh=true",
+        "-- Baseline per working day: \(grouped(idealDaily)) AIC | refresh=true",
+        "-- Today's budget: \(grouped(todaysBudget)) AIC | refresh=true",
+        "-- Used today: \(grouped(usedToday)) AIC (\(percent(pct))%) | refresh=true",
+        "-- Remaining: \(amount(remainingToday)) | refresh=true",
+    ]
+    try? (lines.joined(separator: "\n") + "\n").write(toFile: statsPath, atomically: true, encoding: .utf8)
+}
+
+// Reads codeburn status --format json from stdin and prints month=<USD> and today=<USD>.
+// Prints nothing if the JSON is unusable; prints only month= if today is missing (as the Python did).
+func codeburnTotals() {
+    let d = jsonObject(FileHandle.standardInput.readDataToEndOfFile())
+    guard let month = (d["month"] as? [String: Any]).flatMap({ number($0, "cost") }) else { return }
+    print(String(format: "month=%.2f", month))
+    guard let today = (d["today"] as? [String: Any]).flatMap({ number($0, "cost") }) else { return }
+    print(String(format: "today=%.2f", today))
+}
+
 // MARK: - Actions
 
 func wifiOff() {
@@ -389,9 +468,12 @@ let argv = Array(CommandLine.arguments.dropFirst())
 switch argv.first ?? "" {
 case "render-icon": print(renderIcon(Array(argv.dropFirst())))
 case "audio-state": print(audioState())
+case "copilot-stats" where argv.count == 4:
+    copilotStats(pctPath: argv[1], statsPath: argv[2], minPct: Double(argv[3]) ?? 25)
+case "codeburn-totals": codeburnTotals()
 case "wifi-off": wifiOff()
 case "lock": lockScreen()
 default:
-    FileHandle.standardError.write("usage: toolbox-helper render-icon|audio-state|wifi-off|lock\n".data(using: .utf8)!)
+    FileHandle.standardError.write("usage: toolbox-helper render-icon|audio-state|copilot-stats|codeburn-totals|wifi-off|lock\n".data(using: .utf8)!)
     exit(2)
 }

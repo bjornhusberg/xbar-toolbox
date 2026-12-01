@@ -114,40 +114,7 @@ get_audio_state() {
 # Fetches Copilot AIC data into cache files. Non-blocking: triggers background
 # refresh on cache miss and returns immediately using whatever is cached.
 fetch_copilot_now() {
-  local json
-  json=$("$COPILOT" --json 2>/dev/null)
-  COPILOT_JSON="$json" python3 - "$COPILOT_PCT_CACHE.tmp" "$COPILOT_STATS_CACHE.tmp" "$COPILOT_ICON_MIN_PCT" <<'PYEOF'
-import json, os, sys
-pct_path, stats_path, min_pct = sys.argv[1], sys.argv[2], float(sys.argv[3])
-
-def amount(v):
-    return "over budget by %s AIC" % format(-v, ",.0f") if round(v) < 0 else format(v, ",.0f") + " AIC"
-
-try:
-    d = json.loads(os.environ.get("COPILOT_JSON", ""))
-except ValueError:
-    d = {}
-if not d or d.get("used_today", 0) <= 0:
-    open(pct_path, "w").close(); open(stats_path, "w").close()
-    sys.exit(0)
-pct = d["used_today_pct"]
-# The toolbar donut is only drawn from min_pct usage; the stats rows always show.
-open(pct_path, "w").write("%.6f\n" % pct if pct >= min_pct else "")
-lines = [
-    "Copilot (%d%% used)" % (d["used_today_pct"]),
-    "-- %s · working day %d of %d | refresh=true" % (d["month"], d["worked_days"], d["days_total"]),
-    "-- --- | refresh=true",
-    "-- Monthly budget: %s AIC | refresh=true" % format(d["monthly_budget"], ","),
-    "-- Used this month: %s AIC (%.0f%%) | refresh=true" % (format(d["used_month"], ",.0f"), d["used_month_pct"]),
-    "-- Remaining: " + amount(d["remaining_month"]) + " | refresh=true",
-    "-- --- | refresh=true",
-    "-- Baseline per working day: %s AIC | refresh=true" % format(d["ideal_daily"], ",.0f"),
-    "-- Today's budget: %s AIC | refresh=true" % format(d["todays_budget"], ",.0f"),
-    "-- Used today: %s AIC (%.0f%%) | refresh=true" % (format(d["used_today"], ",.0f"), pct),
-    "-- Remaining: " + amount(d["remaining_today"]) + " | refresh=true",
-]
-open(stats_path, "w").write("\n".join(lines) + "\n")
-PYEOF
+  "$COPILOT" --json 2>/dev/null | "$HELPER" copilot-stats "$COPILOT_PCT_CACHE.tmp" "$COPILOT_STATS_CACHE.tmp" "$COPILOT_ICON_MIN_PCT"
   if [ -f "$COPILOT_PCT_CACHE.tmp" ] && [ -f "$COPILOT_STATS_CACHE.tmp" ]; then
     mv "$COPILOT_PCT_CACHE.tmp" "$COPILOT_PCT_CACHE"; mv "$COPILOT_STATS_CACHE.tmp" "$COPILOT_STATS_CACHE"
   fi
@@ -168,14 +135,7 @@ get_copilot_data() {
 # Month-to-date and today's Claude cost from codeburn, cached as "month=<USD>" and "today=<USD>".
 fetch_claude_now() {
   local out
-  out=$(codeburn status --format json 2>/dev/null | python3 -c '
-import json, sys
-try:
-    d = json.load(sys.stdin)
-    print("month=%.2f" % d["month"]["cost"])
-    print("today=%.2f" % d["today"]["cost"])
-except Exception:
-    pass')
+  out=$(codeburn status --format json 2>/dev/null | "$HELPER" codeburn-totals)
   [ -n "$out" ] && echo "$out" > "${CLAUDE_CACHE}.tmp" && mv "${CLAUDE_CACHE}.tmp" "$CLAUDE_CACHE"
 }
 
