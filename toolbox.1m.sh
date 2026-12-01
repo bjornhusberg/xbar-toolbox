@@ -348,6 +348,12 @@ fi
 
 echo "---"
 
+toggl=$(~/bin/toggl-today)
+echo $toggl |
+if [ -n "$toggl" ]; then
+  echo "Toggl Track ($toggl) | bash='$0' param1=run param2=open param3='Toggl Track' terminal=false refresh=true"
+fi
+
 # GitHub
 if $notif_active; then
   echo "GitHub ($(wc -l < "$NOTIF_CACHE" | tr -d ' ') unread)"
