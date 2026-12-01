@@ -15,7 +15,6 @@ CONFIG_DIR="$HOME/.config/xbar-toolbox"
 CACHE_DIR="$CONFIG_DIR/cache"
 LOGS_DIR="$CONFIG_DIR/logs"
 HIDE_FLAG="$CONFIG_DIR/.hide-all"  # present = toolbar shows only the battery
-CACHE_TTL=900        # composite icon: 15 minutes
 COPILOT_TTL=600      # copilot data: 10 minutes
 COPILOT_ICON_MIN_PCT=25  # show the toolbar donut from this daily usage percentage
 HELPER="$CONFIG_DIR/toolbox-helper"  # compiled from toolbox-helper.swift by ./install
@@ -249,56 +248,17 @@ get_teams_state() {
   fi
 }
 
-# Returns composite icon as base64. Uses stale-while-revalidate (TTL 15 min).
+# Renders the composite icon as base64, synchronously. A full render is ~16 ms (the helper caches each
+# symbol's raster in the cache folder), so there is no composite cache to keep fresh.
 get_icon() {
   local amph_active="$1" battery_state="$2" wifi_state="$3" \
         audio_state="$4" copilot_pct="$5" notif_active="$6" \
         teams_badge="$7" mail_count="$8" outlook_count="$9" \
         claude_pct="${10}" lowpower_active="${11}"
-  local cache_key="bar"
-
-  [ "$teams_badge"  != "none"         ] && cache_key="${cache_key}-teams-${teams_badge}"
-  [ "$notif_active"  = "true"         ] && cache_key="${cache_key}-notif"
-  [ "$amph_active"   = "true"         ] && cache_key="${cache_key}-coffee"
-  [ "$wifi_state"    = "disconnected" ] && cache_key="${cache_key}-wifi"
-  [ "$wifi_state"    = "hotspot"      ] && cache_key="${cache_key}-hotspot"
-  [ "$audio_state"  != "none"         ] && cache_key="${cache_key}-${audio_state}"
-  [ "$lowpower_active" = "true"         ] && cache_key="${cache_key}-lowpower"
-  if [ -n "$copilot_pct" ]; then
-    cache_key="${cache_key}-copilot-$(printf "%.0f" "$copilot_pct")"
-  fi
-  [ -n "$claude_pct" ] && cache_key="${cache_key}-claude-$(printf "%.0f" "$claude_pct")"
-  [ "${mail_count:-0}${outlook_count:-0}" != 00 ] && cache_key="${cache_key}-mail-${mail_count:-0}-${outlook_count:-0}"
-  [ "$battery_state" != "none" ] && cache_key="${cache_key}-${battery_state}"
-
-  local cache_file="$CACHE_DIR/${cache_key}.b64"
-  local age
-
-  if [ -f "$cache_file" ]; then
-    age=$(( $(date +%s) - $(stat -f%m "$cache_file") ))
-    if [ "$age" -lt "$CACHE_TTL" ]; then
-      cat "$cache_file"; return  # fresh
-    fi
-    # Stale: serve immediately, regenerate in background
-    cat "$cache_file"
-    ("$HELPER" render-icon "$amph_active" "$battery_state" "$wifi_state" \
-        "$audio_state" "${copilot_pct:-0}" "$notif_active" \
-        "$teams_badge" "${mail_count:-0}" "${outlook_count:-0}" \
-        "${claude_pct:-none}" "${lowpower_active:false}"\
-      > "${cache_file}.tmp" && mv "${cache_file}.tmp" "$cache_file") &
-    disown $!
-  else
-    # First run: block until generated
-    local icon_b64
-    icon_b64=$("$HELPER" render-icon "$amph_active" "$battery_state" \
-                 "$wifi_state" "$audio_state" "${copilot_pct:-0}" "$notif_active" \
-                 "$teams_badge" "${mail_count:-0}" "${outlook_count:-0}" \
-                 "${claude_pct:-none}" "${lowpower_active:false}")
-    if [ -n "$icon_b64" ]; then
-      echo "$icon_b64" > "$cache_file"
-      echo "$icon_b64"
-    fi
-  fi
+  "$HELPER" render-icon "$amph_active" "$battery_state" "$wifi_state" \
+    "$audio_state" "${copilot_pct:-0}" "$notif_active" \
+    "$teams_badge" "${mail_count:-0}" "${outlook_count:-0}" \
+    "${claude_pct:-none}" "${lowpower_active:-false}"
 }
 
 # --- Main -------------------------------------------------------------------

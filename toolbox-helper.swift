@@ -14,9 +14,7 @@ import CoreAudio
 import CoreWLAN
 import Foundation
 
-let cacheDir = NSHomeDirectory() + "/.config/xbar-toolbox/cache"
-
-// Base icons are SF Symbols, drawn on first use and kept in the cache folder as icon-<name>.b64.
+// Base icons are SF Symbols, drawn on every render (a render is ~75 ms with all of them).
 let symbolSpecs: [String: (symbol: String, pointSize: CGFloat)] = [
     "awake": ("eye.fill", 16),
     "teams": ("person.bubble.fill", 14),
@@ -56,15 +54,7 @@ func drawSymbol(_ name: String) -> Data {
 }
 
 func loadIcon(_ name: String) -> NSBitmapImageRep {
-    let path = "\(cacheDir)/icon-\(name).b64"
-    if let b64 = try? String(contentsOfFile: path, encoding: .utf8),
-       let data = Data(base64Encoded: b64.trimmingCharacters(in: .whitespacesAndNewlines)),
-       let rep = NSBitmapImageRep(data: data) {
-        return rep
-    }
-    let png = drawSymbol(name)
-    try? png.base64EncodedString().write(toFile: path, atomically: true, encoding: .utf8)
-    return NSBitmapImageRep(data: png)!
+    NSBitmapImageRep(data: drawSymbol(name))!
 }
 
 func recolor(_ bmp: NSBitmapImageRep, to color: NSColor) {

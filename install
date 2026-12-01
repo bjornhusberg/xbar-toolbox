@@ -1,6 +1,6 @@
 #!/bin/bash
 # Hard links the toolbox files from this repo to where xbar and the plugin expect them.
-# Also wipes the generated cache (icons, Copilot and notification data) so nothing stale survives an upgrade.
+# Also wipes the generated cache (Copilot, Claude and notification data) so nothing stale survives an upgrade.
 # Safe to re-run; run it again after anything replaces a file (e.g. git checkout or pull).
 
 set -euo pipefail
