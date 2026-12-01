@@ -8,6 +8,13 @@
 
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
+# One ps call for the whole run, instead of a pgrep per app. Only this user's processes, and the name must
+# match exactly, like pgrep -x -u "$(id -u)". ps shows the executable path, so compare the last path component.
+MY_PROCS=$'\n'"$(ps -u "$(id -u)" -o comm=)"$'\n'
+is_running() {
+  [[ "$MY_PROCS" == *$'\n'"$1"$'\n'* || "$MY_PROCS" == *"/$1"$'\n'* ]]
+}
+
 SIDETONE="$HOME/bin/sidetone"
 KEYMAP="$HOME/bin/keymap"
 COPILOT="$HOME/bin/copilot-aic"
@@ -64,7 +71,7 @@ fi
 # --- State detection --------------------------------------------------------
 
 is_amphetamine_active() {
-  if pgrep -x -u "$(id -u)" Amphetamine >/dev/null 2>/dev/null; then
+  if is_running Amphetamine; then
     [ "$(osascript -e 'tell application "Amphetamine" to session is active' 2>/dev/null)" = "true" ]
     return $?
   fi
@@ -73,7 +80,7 @@ is_amphetamine_active() {
 
 # Returns "battery-{level}" or "none"
 get_battery_state() {
-  pmout=$(pmset -g batt 2>/dev/null)
+  # Reads $pmout, which the main section fills from a single pmset call.
   battery_percent=$(echo "$pmout" | grep -Eo '[0-9]+%' | head -1 | tr -d '%')
   if [ -z "$battery_percent" ]; then
     echo "none"  # no battery (desktop Mac)
@@ -223,13 +230,19 @@ get_notifications() {
 # Read from the latest Teams log, where the first account entry is the main one.
 # Teams reports PresenceUnknown that should be ignored ([^P])
 get_teams_state() {
-  pgrep -x -u "$(id -u)" MSTeams >/dev/null 2>&1 || return
+  is_running MSTeams || return
   local logdir="$HOME/Library/Group Containers/UBF8T346G9.com.microsoft.teams/Library/Application Support/Logs"
-  local log line
-  while IFS= read -r log; do
+  local logs=("$logdir"/MSTeams_*.log)  # names are timestamps, so the glob is oldest first
+  [ -e "${logs[0]}" ] || return
+  local newest="${logs[${#logs[@]}-1]}"
+  # Teams writes to its newest log all the time, so if that has gone quiet there is no need to scan.
+  [ $(( $(date +%s) - $(stat -f%m "$newest") )) -lt 600 ] || return
+  local log line i
+  for (( i=${#logs[@]}-1; i>=0 && i>=${#logs[@]}-2; i-- )); do
+    log="${logs[i]}"
     line=$(tail -c 300000 "$log" 2>/dev/null | grep -a "BroadcastGlobalState.*availability: [^P].*unread notification count" | tail -1)
     [ -n "$line" ] && break
-  done < <(ls -t "$logdir"/MSTeams_*.log 2>/dev/null | head -2)
+  done
   [ -n "$line" ] || return
   # Teams logs the state at least every 5 minutes, so anything older is stale. Its log timestamps do not
   # match the system clock, so compare the state line with the last line of the same file, and use the
@@ -265,12 +278,13 @@ get_icon() {
 
 amph_running=false
 amph_active=false
-if pgrep -x -u "$(id -u)" Amphetamine >/dev/null; then
+if is_running Amphetamine; then
   amph_running=true
   is_amphetamine_active && amph_active=true
 fi
 
 foreground_app=$(lsappinfo info -only name "$(lsappinfo front)")
+pmout=$(pmset -g batt 2>/dev/null)
 battery_state=$(get_battery_state)
 wifi_state=$(get_wifi_state)
 audio_state=$(get_audio_state)
@@ -278,7 +292,6 @@ get_copilot_data
 copilot_pct=$(tr -d '[:space:]' < "$COPILOT_PCT_CACHE" 2>/dev/null)
 copilot_stats_active=false
 [ -s "$COPILOT_STATS_CACHE" ] && copilot_stats_active=true
-pmout=$(pmset -g batt 2>/dev/null)
 battery_percent=$(echo "$pmout" | grep -Eo '[0-9]+%' | head -1 | tr -d '%')
 battery_remaining=$(echo "$pmout" | grep -Eo '[0-9]+:[0-9]+ remaining' | head -1)
 battery_discharging=$(echo "$pmout" | grep "'Battery Power'")
@@ -363,7 +376,7 @@ echo "| image=$icon_b64"
 echo "---"
 
 # Battery status
-if [ -n "battery_discharging" ]; then
+if [ -n "$battery_discharging" ]; then
   if [ -n "$battery_remaining" ]; then
     echo "Battery: $battery_percent% ($battery_remaining) | refresh=true"
   else
@@ -435,7 +448,7 @@ if $copilot_stats_active; then
   cat "$COPILOT_STATS_CACHE"
 fi
 
-if pgrep -x -u "$(id -u)" "Docker Desktop" >/dev/null 2>/dev/null; then
+if is_running "Docker Desktop"; then
   echo "Docker | bash='open' param1='-a' param2='Docker Desktop'"
 fi
 
