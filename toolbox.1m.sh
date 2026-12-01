@@ -192,13 +192,15 @@ get_notifications() {
 get_teams_state() {
   is_running MSTeams || return
   local logdir="$HOME/Library/Group Containers/UBF8T346G9.com.microsoft.teams/Library/Application Support/Logs"
-  local logs=("$logdir"/MSTeams_*.log)  # names are timestamps, so the glob is oldest first
-  [ -e "${logs[0]}" ] || return
-  local newest="${logs[${#logs[@]}-1]}"
+  local logs=() f
+  # Teams can keep writing to an older log after a newer one was created, so order by modification time.
+  while IFS= read -r f; do logs+=("$f"); done < <(ls -t "$logdir"/MSTeams_*.log 2>/dev/null | head -2)
+  [ -e "${logs[0]:-}" ] || return
+  local newest="${logs[0]}"
   # Teams writes to its newest log all the time, so if that has gone quiet there is no need to scan.
   [ $(( $(date +%s) - $(stat -f%m "$newest") )) -lt 600 ] || return
   local log line i
-  for (( i=${#logs[@]}-1; i>=0 && i>=${#logs[@]}-2; i-- )); do
+  for (( i=0; i<${#logs[@]}; i++ )); do
     log="${logs[i]}"
     line=$(tail -c 300000 "$log" 2>/dev/null | grep -a "BroadcastGlobalState.*availability: [^P].*unread notification count" | tail -1)
     [ -n "$line" ] && break
