@@ -17,7 +17,7 @@ is_running() {
 
 SIDETONE="$HOME/bin/sidetone"
 KEYMAP="$HOME/bin/keymap"
-COPILOT="$HOME/bin/copilot-aic"
+COPILOT="$HOME/bin/copilotburn"
 CONFIG_DIR="$HOME/.config/xbar-toolbox"
 CACHE_DIR="$CONFIG_DIR/cache"
 LOGS_DIR="$CONFIG_DIR/logs"
@@ -350,7 +350,7 @@ fi
 
 echo "---"
 
-toggl=$(~/bin/toggl-today)
+toggl=$(~/bin/toggl)
 echo $toggl |
 if [ -n "$toggl" ]; then
   echo "Toggl Track ($toggl) | bash='$0' param1=run param2=open param3='Toggl Track' terminal=false refresh=true"
