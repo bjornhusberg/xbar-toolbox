@@ -18,10 +18,9 @@ HIDE_FLAG="$CONFIG_DIR/.hide-all"  # present = toolbar shows only the battery
 CACHE_TTL=900        # composite icon: 15 minutes
 COPILOT_TTL=600      # copilot data: 10 minutes
 COPILOT_ICON_MIN_PCT=25  # show the toolbar donut from this daily usage percentage
-AUDIO_DEVICE_TTL=30  # audio device name: 30 seconds
+HELPER="$CONFIG_DIR/toolbox-helper"  # compiled from toolbox-helper.swift by ./install
 COPILOT_PCT_CACHE="$CACHE_DIR/copilot_pct"
 COPILOT_STATS_CACHE="$CACHE_DIR/copilot_stats.txt"
-AUDIO_DEVICE_CACHE="$CACHE_DIR/audio_device"
 NOTIF_CACHE="$CACHE_DIR/notifications.tsv"
 NOTIF_TTL=60         # unread GHE notifications: 1 minute
 NOTIF_HOST="${VAR_GHE_HOST:-}"
@@ -38,22 +37,8 @@ if [ "$1" = "run" ]; then
     keymap) "$KEYMAP" ;;
     wifi)
       networksetup -setairportnetwork en0 "$2" "$(security find-generic-password -s xbar-wifi -a "$2" -w)" ;;
-    wifi-disconnect)
-      swift - <<'SWIFT'
-import CoreWLAN
-CWWiFiClient.shared().interface()?.disassociate()
-SWIFT
-      ;;
-    lock)
-      # Private login.framework call
-      swift - <<'SWIFT'
-import Foundation
-guard let handle = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_NOW),
-      let symbol = dlsym(handle, "SACLockScreenImmediate") else { exit(1) }
-typealias LockScreen = @convention(c) () -> Void
-unsafeBitCast(symbol, to: LockScreen.self)()
-SWIFT
-      ;;
+    wifi-disconnect) "$HELPER" wifi-off ;;
+    lock) "$HELPER" lock ;;
     mute) osascript -e "set volume with output muted" ;;
     unmute) osascript -e "set volume without output muted" ;;
     lowpower)
@@ -115,48 +100,9 @@ get_wifi_state() {
   fi
 }
 
-# Prints the current audio output device class: speaker | headphones
-detect_audio_device() {
-  local device
-  device=$(swift - <<'SWIFT' 2>/dev/null
-import CoreAudio
-var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultOutputDevice,
-    mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-var id: AudioDeviceID = 0; var sz = UInt32(MemoryLayout<AudioDeviceID>.size)
-AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &sz, &id)
-addr.mSelector = kAudioObjectPropertyName; sz = UInt32(MemoryLayout<CFString>.size)
-var ref: Unmanaged<CFString>? = nil
-AudioObjectGetPropertyData(id, &addr, 0, nil, &sz, &ref)
-print(ref?.takeRetainedValue() as String? ?? "")
-SWIFT
-)
-  case "$device" in
-    *MacBook*|*Built*in*|*Speaker*|"") echo "speaker" ;;
-    *) echo "headphones" ;;
-  esac
-}
-
-# Returns "none" (muted), "speaker" or "headphones".
-# Muted check is always live. Device name uses stale-while-revalidate (TTL 30s).
+# Returns "none" (muted), "speaker" or "headphones" for the default output device.
 get_audio_state() {
-  if [ "$(osascript -e 'output muted of (get volume settings)' 2>/dev/null)" = "true" ]; then
-    echo "none"; return
-  fi
-  local age
-  if [ -f "$AUDIO_DEVICE_CACHE" ]; then
-    age=$(( $(date +%s) - $(stat -f%m "$AUDIO_DEVICE_CACHE") ))
-    if [ "$age" -lt "$AUDIO_DEVICE_TTL" ]; then
-      cat "$AUDIO_DEVICE_CACHE"; return  # fresh
-    fi
-    # Stale: serve immediately, refresh in background
-    cat "$AUDIO_DEVICE_CACHE"
-    (detect_audio_device > "${AUDIO_DEVICE_CACHE}.tmp" \
-      && mv "${AUDIO_DEVICE_CACHE}.tmp" "$AUDIO_DEVICE_CACHE") &
-    disown $!
-  else
-    # First run: block
-    detect_audio_device | tee "$AUDIO_DEVICE_CACHE"
-  fi
+  "$HELPER" audio-state 2>/dev/null || echo "speaker"
 }
 
 # Fetches Copilot AIC data into cache files. Non-blocking: triggers background
@@ -335,7 +281,7 @@ get_icon() {
     fi
     # Stale: serve immediately, regenerate in background
     cat "$cache_file"
-    ("$CONFIG_DIR/render-icon" "$amph_active" "$battery_state" "$wifi_state" \
+    ("$HELPER" render-icon "$amph_active" "$battery_state" "$wifi_state" \
         "$audio_state" "${copilot_pct:-0}" "$notif_active" \
         "$teams_badge" "${mail_count:-0}" "${outlook_count:-0}" \
         "${claude_pct:-none}" "${lowpower_active:false}"\
@@ -344,7 +290,7 @@ get_icon() {
   else
     # First run: block until generated
     local icon_b64
-    icon_b64=$("$CONFIG_DIR/render-icon" "$amph_active" "$battery_state" \
+    icon_b64=$("$HELPER" render-icon "$amph_active" "$battery_state" \
                  "$wifi_state" "$audio_state" "${copilot_pct:-0}" "$notif_active" \
                  "$teams_badge" "${mail_count:-0}" "${outlook_count:-0}" \
                  "${claude_pct:-none}" "${lowpower_active:false}")
@@ -539,8 +485,7 @@ echo "---"
 echo "Lock screen | bash='$0' param1=run param2=lock terminal=false"
 
 # Sound
-muted=$(osascript -e "output muted of (get volume settings)")
-if [ "$muted" = "true" ]; then
+if [ "$audio_state" = "none" ]; then
   echo "Sound on | bash='$0' param1=run param2=unmute refresh=true"
 else
   echo "Sound on ✓ | bash='$0' param1=run param2=mute refresh=true"

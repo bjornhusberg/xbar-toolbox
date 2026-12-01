@@ -28,9 +28,16 @@ link() {
   echo "linked   $dest"
 }
 
-chmod +x toolbox.1m.sh render-icon
+chmod +x toolbox.1m.sh
 link toolbox.1m.sh "$PLUGIN_DIR/toolbox.1m.sh"
-link render-icon "$CONFIG_DIR/render-icon"
+
+# Compiled once here instead of running `swift -` (which recompiles on every call). Built to a temp file and
+# moved into place, so a build failure leaves the previous binary alone.
+mkdir -p "$CONFIG_DIR"
+swiftc -O toolbox-helper.swift -o "$CONFIG_DIR/toolbox-helper.tmp"
+mv "$CONFIG_DIR/toolbox-helper.tmp" "$CONFIG_DIR/toolbox-helper"
+echo "built    $CONFIG_DIR/toolbox-helper"
+rm -f "$CONFIG_DIR/render-icon"  # replaced by toolbox-helper render-icon
 
 rm -rf "$CONFIG_DIR/cache"
 echo "cleared  $CONFIG_DIR/cache"
