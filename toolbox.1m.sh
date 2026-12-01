@@ -68,13 +68,9 @@ SWIFT
     ghclear)
       # Marks every notification on host $2 as read, then empties the local list so the icon goes away.
       GH_HOST="$2" gh api --method PUT notifications >/dev/null && : > "$NOTIF_CACHE" ;;
-    mail) open -a Mail ;;
-    outlook) open -a "Microsoft Outlook" ;;
-    teams)
-      # `open -a` needs no Automation permission (AppleScript does, per account); `open -b` does not raise it.
-      # Failures are kept in $CACHE_DIR/action.log, since click actions otherwise discard their output.
-      open -a "Microsoft Teams" 2>>"$LOGS_DIR/action.log" \
-        || osascript -e 'tell application id "com.microsoft.teams2" to activate' 2>>"$LOGS_DIR/action.log" ;;
+    open)
+      open -a "$2" 2>>"$LOGS_DIR/action.log" \
+        || osascript -e 'tell application id "$3" to activate' 2>>"$LOGS_DIR/action.log" ;;
     hide)
       if [ -f "$HIDE_FLAG" ]; then rm -f "$HIDE_FLAG"; else : > "$HIDE_FLAG"; fi ;;
   esac >/dev/null 2>&1
@@ -492,23 +488,24 @@ fi
 
 # Teams info row
 if [ -n "$teams_availability" ]; then
+  open_teams="bash='$0' param1=run param2=open param3='Microsoft Teams' param4=com.microsoft.teams2 terminal=false refresh=true"
   status=$(echo "$teams_availability" | sed -E 's/([A-Z])/ \1/g' | sed -E 's/^ //g')
   if [ "$status" = "Available" ]; then
     if [ "$teams_unread" -gt "0" ]; then
-      echo "Teams ($teams_unread unread) | bash='$0' param1=run param2=teams terminal=false refresh=true"
+      echo "Teams ($teams_unread unread) | $open_teams"
     fi
   else
     if [ "$teams_unread" -gt "0" ]; then
-      echo "Teams ($teams_unread unread) - $status | bash='$0' param1=run param2=teams terminal=false refresh=true"
+      echo "Teams ($teams_unread unread) - $status | $open_teams"
     else
-      echo "Teams - $status | bash='$0' param1=run param2=teams terminal=false refresh=true"
+      echo "Teams - $status | $open_teams"
     fi
   fi
 fi
 
 # Mail and Outlook unread rows, hidden when nothing is unread
-[ "${mail_count:-0}" -gt 0 ] && echo "Mail ($mail_count unread) | bash='$0' param1=run param2=mail terminal=false refresh=true"
-[ "${outlook_count:-0}" -gt 0 ] && echo "Outlook ($outlook_count unread) | bash='$0' param1=run param2=outlook terminal=false refresh=true"
+[ "${mail_count:-0}" -gt 0 ] && echo "Mail ($mail_count unread) | bash='$0' param1=run param2=open param3=Mail param4=com.apple.mail terminal=false refresh=true"
+[ "${outlook_count:-0}" -gt 0 ] && echo "Outlook ($outlook_count unread) | bash='$0' param1=run param2=open param3='Microsoft Outlook' param4=com.microsoft.Outlook terminal=false refresh=true"
 
 # Claude: what is left of the total, and the budget at the start of today
 claude_stats_shown=false
