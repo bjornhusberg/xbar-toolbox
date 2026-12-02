@@ -1,6 +1,6 @@
 // Native helpers for toolbox.1m.sh. Built once by ./install into ~/.config/xbar-toolbox/toolbox-helper.
 //
-//   render-icon <amph> <battery> <wifi> <audio> <copilot_pct> <github> <teams> <mail> <outlook> <claude_pct> <lowpower>
+//   render-icon <battery> <wifi> <audio> <copilot_pct> <github> <teams> <mail> <outlook> <claude_pct> <lowpower> <amph> <toggl_idle>
 //       Prints the composite toolbar icon as a base64 PNG.
 //   audio-state
 //       Prints none (muted), speaker or headphones for the default output device.
@@ -21,6 +21,7 @@ import Foundation
 // Base icons are SF Symbols, drawn on every render (a render is ~75 ms with all of them).
 let symbolSpecs: [String: (symbol: String, pointSize: CGFloat)] = [
     "awake": ("eye.fill", 16),
+    "toggl-idle": ("power.circle", 16),
     "teams": ("person.bubble.fill", 14),
     "mail": ("envelope.fill", 15),
     "wifi": ("wifi", 14),
@@ -93,6 +94,7 @@ func renderIcon(_ a: [String]) -> String {
     let claudePct = Double(arg(8, "none")) ?? -1   // -1 = no Claude row
     let lowpowerActive = arg(9) == "true"
     let amphetamineActive = arg(10) == "true"
+    let togglIdle = arg(11) == "true"   // Toggl Track is open and no timer is running
 
     let canvasH = 36
     let isDark = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
@@ -106,6 +108,13 @@ func renderIcon(_ a: [String]) -> String {
     if amphetamineActive {
         awake = loadIcon("awake")
         awakeW = awake?.pixelsWide ?? 0
+    }
+
+    var toggl: NSBitmapImageRep? = nil
+    var togglW = 0
+    if togglIdle {
+        toggl = loadIcon("toggl-idle")
+        togglW = toggl?.pixelsWide ?? 0
     }
 
     var wifi: NSBitmapImageRep? = nil
@@ -154,13 +163,13 @@ func renderIcon(_ a: [String]) -> String {
     // The battery only shows below 75% on battery power, or when nothing else is showing.
     let batteryLevel = Int(batteryState.split(separator: "-").last ?? "0") ?? 0
     let lowOnBattery = batteryState.hasPrefix("battery-") && batteryLevel < 75
-    let otherIcons = awakeW > 0 || wifiW > 0 || audioW > 0 || copilotW > 0 || claudeW > 0 || mailW > 0 || githubW > 0 || teamsW > 0
+    let otherIcons = awakeW > 0 || togglW > 0 || wifiW > 0 || audioW > 0 || copilotW > 0 || claudeW > 0 || mailW > 0 || githubW > 0 || teamsW > 0
     let batteryW = (batteryState != "none" && (lowOnBattery || !otherIcons)) ? 51 : 0
     let gap = 32
     var totalW = 0
     func addW(_ w: Int) { if w > 0 { totalW += (totalW > 0 ? gap : 0) + w } }
     // The battery is the leftmost icon
-    addW(batteryW); addW(awakeW); addW(wifiW); addW(audioW); addW(copilotW); addW(claudeW); addW(mailW); addW(githubW); addW(teamsW)
+    addW(batteryW); addW(awakeW); addW(togglW); addW(wifiW); addW(audioW); addW(copilotW); addW(claudeW); addW(mailW); addW(githubW); addW(teamsW)
     if totalW == 0 { totalW = 2 }  // nothing to show (no battery): a blank image instead of a crash
 
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: totalW, pixelsHigh: canvasH, bitsPerSample: 8,
@@ -233,6 +242,14 @@ func renderIcon(_ a: [String]) -> String {
         let awakeY = (canvasH - awake.pixelsHigh) / 2
         awake.draw(in: NSRect(x: xPos, y: awakeY, width: awake.pixelsWide, height: awake.pixelsHigh))
         xPos += awakeW
+    }
+
+    if let toggl = toggl, togglW > 0 {
+        if xPos > 0 { xPos += gap }
+        recolor(toggl, to: iconColor)
+        let togglY = (canvasH - toggl.pixelsHigh) / 2
+        toggl.draw(in: NSRect(x: xPos, y: togglY, width: toggl.pixelsWide, height: toggl.pixelsHigh))
+        xPos += togglW
     }
 
     if let wifi = wifi, wifiW > 0 {

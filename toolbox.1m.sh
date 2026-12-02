@@ -229,9 +229,9 @@ battery_remaining=$(echo "$pmout" | grep -Eo '[0-9]+:[0-9]+ remaining' | head -1
 battery_discharging=$(echo "$pmout" | grep "'Battery Power'")
 lowpower_state=
 if [ -n "$battery_discharging" ]; then
-  lowpower_state=0
-  if [ pmset -g | grep -Eq 'lowpowermode[[:space:]]+1' ]; then
-    lowpower_state=1
+  lowpower_state=false
+  if pmset -g | grep -Eq 'lowpowermode[[:space:]]+1'; then
+    lowpower_state=true
   fi
 fi
 
@@ -297,13 +297,21 @@ if is_running MSTeams; then
   fi
 fi
 
+# Toggl Track: "H:MM running" or "H:MM stopped" from ~/bin/toggl. The icon shows when the app is open but
+# no timer is running.
+toggl=$(~/bin/toggl)
+toggl_idle=false
+if is_running "Toggl Track" && [[ "$toggl" == *" stopped" ]]; then
+  toggl_idle=true
+fi
+
 hide_all=false
 [ -f "$HIDE_FLAG" ] && hide_all=true
 if $hide_all; then
   # Only the battery survives (render-icon shows it regardless when nothing else is showing).
   icon_b64=$("$HELPER" render-icon "$battery_state")
 else
-  icon_b64=$("$HELPER" render-icon "$battery_state" "$wifi_state" "$audio_state" "$copilot_pct" "$notif_active" "$teams_badge" "$mail_count" "$outlook_count" "$claude_pct" "$lowpower_active" "$awake_state" )
+  icon_b64=$("$HELPER" render-icon "$battery_state" "$wifi_state" "$audio_state" "$copilot_pct" "$notif_active" "$teams_badge" "$mail_count" "$outlook_count" "$claude_pct" "$lowpower_state" "$awake_state" "$toggl_idle")
 fi
 echo "| image=$icon_b64"
 
@@ -322,8 +330,6 @@ echo "| refresh=true"
 
 echo "---"
 
-toggl=$(~/bin/toggl)
-echo $toggl |
 if [ -n "$toggl" ]; then
   echo "Toggl Track ($toggl) | bash='$0' param1=run param2=open param3='Toggl Track' terminal=false refresh=true"
 fi
@@ -441,13 +447,13 @@ fi
 
 # Low power mode
 if [ -n "$lowpower_state" ]; then
-  echo -n "Low power $lowpower_state" 
+  label="Low power"
   lowpower_op="1"
-  if [ "$lowpower_state" = "1" ]; then
+  if [ "$lowpower_state" = "true" ]; then
     lowpower_op="0"
-    echo -n "✓ "
+    label="Low power ✓"
   fi
-  echo "| bash='$0' param1=run param2=lowpower param3=$lowpower_op terminal=false refresh=true"
+  echo "$label | bash='$0' param1=run param2=lowpower param3=$lowpower_op terminal=false refresh=true"
 fi
 
 # Hide all toolbar icons except the battery
