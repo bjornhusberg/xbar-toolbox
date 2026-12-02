@@ -82,17 +82,17 @@ func recolor(_ bmp: NSBitmapImageRep, to color: NSColor) {
 func renderIcon(_ a: [String]) -> String {
     func arg(_ i: Int, _ fallback: String = "") -> String { i < a.count ? a[i] : fallback }
 
-    let amphetamineActive = arg(0) == "true"
-    let batteryState = arg(1, "none")
-    let wifiState = arg(2, "connected")
-    let audioState = arg(3, "none")
-    let copilotPct = Double(arg(4, "0")) ?? 0
-    let githubActive = arg(5) == "true"
-    let teamsState = arg(6, "none")
-    let mailCount = Int(arg(7, "0")) ?? 0
-    let outlookCount = Int(arg(8, "0")) ?? 0
-    let claudePct = Double(arg(9, "none")) ?? -1   // -1 = no Claude row
-    let lowpowerActive = arg(10) == "true"
+    let batteryState = arg(0, "none")
+    let wifiState = arg(1, "connected")
+    let audioState = arg(2, "none")
+    let copilotPct = Double(arg(3, "0")) ?? 0
+    let githubActive = arg(4) == "true"
+    let teamsState = arg(5, "none")
+    let mailCount = Int(arg(6, "0")) ?? 0
+    let outlookCount = Int(arg(7, "0")) ?? 0
+    let claudePct = Double(arg(8, "none")) ?? -1   // -1 = no Claude row
+    let lowpowerActive = arg(9) == "true"
+    let amphetamineActive = arg(10) == "true"
 
     let canvasH = 36
     let isDark = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"

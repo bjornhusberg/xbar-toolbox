@@ -190,7 +190,6 @@ get_notifications() {
 # Read from the latest Teams log, where the first account entry is the main one.
 # Teams reports PresenceUnknown that should be ignored ([^P])
 get_teams_state() {
-  is_running MSTeams || return
   local logdir="$HOME/Library/Group Containers/UBF8T346G9.com.microsoft.teams/Library/Application Support/Logs"
   local logs=() f
   # Teams can keep writing to an older log after a newer one was created, so order by modification time.
@@ -221,19 +220,6 @@ get_teams_state() {
   else
     echo "$line" | sed -nE 's/^[^{]*\{ availability: ([^P][A-Za-z]+), unread notification count: ([0-9]+) \}.*/\1\t\2/p'
   fi
-}
-
-# Renders the composite icon as base64, synchronously. A full render is ~16 ms (the helper caches each
-# symbol's raster in the cache folder), so there is no composite cache to keep fresh.
-get_icon() {
-  local amph_active="$1" battery_state="$2" wifi_state="$3" \
-        audio_state="$4" copilot_pct="$5" notif_active="$6" \
-        teams_badge="$7" mail_count="$8" outlook_count="$9" \
-        claude_pct="${10}" lowpower_active="${11}"
-  "$HELPER" render-icon "$amph_active" "$battery_state" "$wifi_state" \
-    "$audio_state" "${copilot_pct:-0}" "$notif_active" \
-    "$teams_badge" "${mail_count:-0}" "${outlook_count:-0}" \
-    "${claude_pct:-none}" "${lowpower_active:-false}"
 }
 
 # --- Main -------------------------------------------------------------------
@@ -310,10 +296,13 @@ get_notifications
 notif_active=false
 [ -n "$NOTIF_HOST" ] && [ -s "$NOTIF_CACHE" ] && notif_active=true
 
-teams_foreground=$(echo "$foreground_app" | grep "\"Microsoft Teams\"")
-if [ -z "$teams_foreground" ]; then
+if is_running MSTeams; then
   teams_state=$(get_teams_state)
   IFS=$'\t' read -r teams_availability teams_unread <<< "$teams_state"
+  if [ -z "$teams_availability" ]; then
+    teams_availability=Unknown
+    teams_unread=0
+  fi
   # Teams icon state: none | away (amber badge) | unread (bubble icon) | awayunread (both).
   teams_badge=none
   case "$teams_availability" in
@@ -329,24 +318,24 @@ hide_all=false
 [ -f "$HIDE_FLAG" ] && hide_all=true
 if $hide_all; then
   # Only the battery survives (render-icon shows it regardless when nothing else is showing).
-  icon_b64=$(get_icon false "$battery_state" connected none "" false none)
+  icon_b64=$("$HELPER" render-icon "$battery_state")
 else
-  icon_b64=$(get_icon "$amph_active" "$battery_state" "$wifi_state" "$audio_state" "$copilot_pct" "$notif_active" "$teams_badge" "$mail_count" "$outlook_count" "$claude_pct" "$lowpower_active")
+  icon_b64=$("$HELPER" render-icon "$battery_state" "$wifi_state" "$audio_state" "$copilot_pct" "$notif_active" "$teams_badge" "$mail_count" "$outlook_count" "$claude_pct" "$lowpower_active" "$amph_active" )
 fi
 echo "| image=$icon_b64"
 
 echo "---"
 
 # Battery status
+echo -n "Battery: $battery_percent% "
 if [ -n "$battery_discharging" ]; then
   if [ -n "$battery_remaining" ]; then
-    echo "Battery: $battery_percent% ($battery_remaining) | refresh=true"
-  else
-    echo "Battery: $battery_percent% | refresh=true"
+    echo -n "($battery_remaining) "
   fi
 else
-  echo "Battery: $battery_percent% (charging) | refresh=true"
+  echo -n "(charging) "
 fi
+echo "| refresh=true"
 
 echo "---"
 
@@ -355,44 +344,6 @@ echo $toggl |
 if [ -n "$toggl" ]; then
   echo "Toggl Track ($toggl) | bash='$0' param1=run param2=open param3='Toggl Track' terminal=false refresh=true"
 fi
-
-# GitHub
-if $notif_active; then
-  echo "GitHub ($(wc -l < "$NOTIF_CACHE" | tr -d ' ') unread)"
-  echo "--Inbox | href=https://$NOTIF_HOST/notifications"
-  while IFS=$'\t' read -r title repo url; do
-    [ -n "$title" ] || continue
-    title=${title//|/¦}
-    if [ -n "$url" ]; then
-      echo "--${repo##*/}: ${title:0:60} | href=$url"
-    else
-      echo "--${repo##*/}: ${title:0:60} | href=https://$NOTIF_HOST/notifications"
-    fi
-  done < "$NOTIF_CACHE"
-  echo "-- ---"
-  echo "--Clear all | bash='$0' param1=run param2=ghclear param3=$NOTIF_HOST terminal=false refresh=true"
-fi
-
-# Teams info row
-if [ -n "$teams_availability" ]; then
-  open_teams="bash='$0' param1=run param2=open param3='Microsoft Teams' param4=com.microsoft.teams2 terminal=false refresh=true"
-  status=$(echo "$teams_availability" | sed -E 's/([A-Z])/ \1/g' | sed -E 's/^ //g')
-  if [ "$status" = "Available" ]; then
-    if [ "$teams_unread" -gt "0" ]; then
-      echo "Teams ($teams_unread unread) | $open_teams"
-    fi
-  else
-    if [ "$teams_unread" -gt "0" ]; then
-      echo "Teams ($teams_unread unread) - $status | $open_teams"
-    else
-      echo "Teams - $status | $open_teams"
-    fi
-  fi
-fi
-
-# Mail and Outlook unread rows, hidden when nothing is unread
-[ "${mail_count:-0}" -gt 0 ] && echo "Mail ($mail_count unread) | bash='$0' param1=run param2=open param3=Mail param4=com.apple.mail terminal=false refresh=true"
-[ "${outlook_count:-0}" -gt 0 ] && echo "Outlook ($outlook_count unread) | bash='$0' param1=run param2=open param3='Microsoft Outlook' param4=com.microsoft.Outlook terminal=false refresh=true"
 
 # Claude: what is left of the total, and the budget at the start of today
 claude_stats_shown=false
@@ -415,6 +366,55 @@ fi
 if $copilot_stats_active; then
   cat "$COPILOT_STATS_CACHE"
 fi
+
+# GitHub
+if $notif_active; then
+  echo "GitHub ($(wc -l < "$NOTIF_CACHE" | tr -d ' ') unread)"
+  echo "--Inbox | href=https://$NOTIF_HOST/notifications"
+  while IFS=$'\t' read -r title repo url; do
+    [ -n "$title" ] || continue
+    title=${title//|/¦}
+    if [ -n "$url" ]; then
+      echo "--${repo##*/}: ${title:0:60} | href=$url"
+    else
+      echo "--${repo##*/}: ${title:0:60} | href=https://$NOTIF_HOST/notifications"
+    fi
+  done < "$NOTIF_CACHE"
+  echo "-- ---"
+  echo "--Clear all | bash='$0' param1=run param2=ghclear param3=$NOTIF_HOST terminal=false refresh=true"
+fi
+
+# Teams info row
+if is_running MSTeams; then
+  echo -n "Teams "
+  if [ "$teams_unread" -gt "0" ]; then
+    echo -n " ($teams_unread unread)"
+  fi
+
+  if [ "$teams_availability" != "Available" ]; then
+    echo -n "- $(echo "$teams_availability" | sed -E 's/([A-Z])/ \1/g' | sed -E 's/^ //g') "
+  fi
+
+  echo "| bash='$0' param1=run param2=open param3='Microsoft Teams' param4=com.microsoft.teams2 terminal=false refresh=true"
+fi
+
+# Mail and Outlook unread rows, hidden when nothing is unread
+if is_running Mail; then
+  echo -n "Mail "
+  if  [ "${mail_count:-0}" -gt 0 ]; then
+    echo -n "($mail_count unread) "
+  fi
+  echo "| bash='$0' param1=run param2=open param3=Mail param4=com.apple.mail terminal=false refresh=true"
+fi
+
+if is_running Outlook; then
+  echo -n "Outlook "
+  if [ "${outlook_count:-0}" -gt 0 ]; then
+    echo -n "($outlook_count unread) "
+  fi  
+  echo "| bash='$0' param1=run param2=open param3='Microsoft Outlook' param4=com.microsoft.Outlook terminal=false refresh=true"
+fi
+
 
 if is_running "Docker Desktop"; then
   echo "Docker | bash='open' param1='-a' param2='Docker Desktop'"
