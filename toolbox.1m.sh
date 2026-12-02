@@ -41,41 +41,31 @@ if [ "$1" = "run" ]; then
   case "$1" in
     sidetone) "$SIDETONE" "$2" ;;
     keymap) "$KEYMAP" ;;
-    wifi)
-      networksetup -setairportnetwork en0 "$2" "$(security find-generic-password -s xbar-wifi -a "$2" -w)" ;;
+    wifi) networksetup -setairportnetwork en0 "$2" "$(security find-generic-password -s xbar-wifi -a "$2" -w)" ;;
     wifi-disconnect) "$HELPER" wifi-off ;;
     lock) "$HELPER" lock ;;
-    mute) osascript -e "set volume with output muted" ;;
-    unmute) osascript -e "set volume without output muted" ;;
-    lowpower)
-      # sudoer NOPASSWD!
-      osascript -e "do shell script \"sudo pmset -b lowpowermode $2\"" ;;
-    awake)
-      if [ "$(osascript -e 'tell application "Amphetamine" to session is active')" = "true" ]; then
-        osascript -e 'tell application "Amphetamine" to end session'
-      else
-        osascript -e 'tell application "Amphetamine" to start new session'
-      fi ;;
-    ghclear)
-      # Marks every notification on host $2 as read, then empties the local list so the icon goes away.
-      GH_HOST="$2" gh api --method PUT notifications >/dev/null && : > "$NOTIF_CACHE" ;;
-    open)
-      open -a "$2" 2>>"$LOGS_DIR/action.log" \
-        || osascript -e 'tell application id "$3" to activate' 2>>"$LOGS_DIR/action.log" ;;
-    hide)
-      if [ -f "$HIDE_FLAG" ]; then rm -f "$HIDE_FLAG"; else : > "$HIDE_FLAG"; fi ;;
+    mute) osascript -e 'set volume with output muted' ;;
+    unmute) osascript -e 'set volume without output muted' ;;
+    lowpower) osascript -e 'do shell script "sudo pmset -b lowpowermode $2"' ;;
+    awake) osascript -e 'tell application "Amphetamine" to start new session' ;;
+    noawake) osascript -e 'tell application "Amphetamine" to end session' ;;
+    ghclear) GH_HOST="$2" gh api --method PUT notifications >/dev/null && : > "$NOTIF_CACHE" ;;
+    open) open -a "$2" 2>>"$LOGS_DIR/action.log" || osascript -e 'tell application id "$3" to activate' 2>>"$LOGS_DIR/action.log" ;;
+    hide) if [ -f "$HIDE_FLAG" ]; then rm -f "$HIDE_FLAG"; else : > "$HIDE_FLAG"; fi ;;
   esac >/dev/null 2>&1
   exit 0
 fi
 
 # --- State detection --------------------------------------------------------
 
-is_amphetamine_active() {
+get_awake_state() {
   if is_running Amphetamine; then
-    [ "$(osascript -e 'tell application "Amphetamine" to session is active' 2>/dev/null)" = "true" ]
-    return $?
+    if [ "$(osascript -e 'tell application "Amphetamine" to session is active' 2>/dev/null)" = "true" ]; then
+      echo "true"
+    else
+      echo "false"
+    fi
   fi
-  return 1
 }
 
 # Returns "battery-{level}" or "none"
@@ -224,13 +214,6 @@ get_teams_state() {
 
 # --- Main -------------------------------------------------------------------
 
-amph_running=false
-amph_active=false
-if is_running Amphetamine; then
-  amph_running=true
-  is_amphetamine_active && amph_active=true
-fi
-
 foreground_app=$(lsappinfo info -only name "$(lsappinfo front)")
 pmout=$(pmset -g batt 2>/dev/null)
 battery_state=$(get_battery_state)
@@ -240,15 +223,15 @@ get_copilot_data
 copilot_pct=$(tr -d '[:space:]' < "$COPILOT_PCT_CACHE" 2>/dev/null)
 copilot_stats_active=false
 [ -s "$COPILOT_STATS_CACHE" ] && copilot_stats_active=true
+awake_state="$(get_awake_state)"
 battery_percent=$(echo "$pmout" | grep -Eo '[0-9]+%' | head -1 | tr -d '%')
 battery_remaining=$(echo "$pmout" | grep -Eo '[0-9]+:[0-9]+ remaining' | head -1)
 battery_discharging=$(echo "$pmout" | grep "'Battery Power'")
-lowpower_active=false
-lowpower_available=false
+lowpower_state=
 if [ -n "$battery_discharging" ]; then
-  lowpower_available=true
-  if pmset -g | grep -Eq 'lowpowermode[[:space:]]+1'; then
-    lowpower_active=true
+  lowpower_state=0
+  if [ pmset -g | grep -Eq 'lowpowermode[[:space:]]+1' ]; then
+    lowpower_state=1
   fi
 fi
 
@@ -320,7 +303,7 @@ if $hide_all; then
   # Only the battery survives (render-icon shows it regardless when nothing else is showing).
   icon_b64=$("$HELPER" render-icon "$battery_state")
 else
-  icon_b64=$("$HELPER" render-icon "$battery_state" "$wifi_state" "$audio_state" "$copilot_pct" "$notif_active" "$teams_badge" "$mail_count" "$outlook_count" "$claude_pct" "$lowpower_active" "$amph_active" )
+  icon_b64=$("$HELPER" render-icon "$battery_state" "$wifi_state" "$audio_state" "$copilot_pct" "$notif_active" "$teams_badge" "$mail_count" "$outlook_count" "$claude_pct" "$lowpower_active" "$awake_state" )
 fi
 echo "| image=$icon_b64"
 
@@ -407,7 +390,7 @@ if is_running Mail; then
   echo "| bash='$0' param1=run param2=open param3=Mail param4=com.apple.mail terminal=false refresh=true"
 fi
 
-if is_running Outlook; then
+if is_running "Microsoft Outlook"; then
   echo -n "Outlook "
   if [ "${outlook_count:-0}" -gt 0 ]; then
     echo -n "($outlook_count unread) "
@@ -426,41 +409,53 @@ echo "---"
 echo "Lock screen | bash='$0' param1=run param2=lock terminal=false"
 
 # Sound
-if [ "$audio_state" = "none" ]; then
-  echo "Sound on | bash='$0' param1=run param2=unmute refresh=true"
-else
-  echo "Sound on ✓ | bash='$0' param1=run param2=mute refresh=true"
+echo -n "Sound on "
+audio_op=unmute
+if [ "$audio_state" != "none" ]; then
+  echo -n "✓ "
+  audio_op=mute
 fi
+echo "| bash='$0' param1=run param2=$audio_op refresh=true"
 
 # Keep awake
-if $amph_running; then
-  label="Keep awake"
-  $amph_active && label="Keep awake ✓"
-  echo "$label | bash='$0' param1=run param2=awake terminal=false refresh=true"
+if [ -n "$awake_state" ]; then
+  echo -n "Keep awake "
+  awake_op="awake"
+  if [ "$awake_state" = "true" ]; then
+    awake_op="noawake"
+    echo -n "✓ "
+  fi
+  echo "| bash='$0' param1=run param2=$awake_op terminal=false refresh=true"
 fi
 
 # Mobile hotspot: disconnect when on it, otherwise connect to the configured network
-if [ "$(route -n get default 2>/dev/null | awk '/gateway:/ {print $2}')" = "172.20.10.1" ]; then
-  echo "Mobile hotspot ✓ | bash='$0' param1=run param2=wifi-disconnect terminal=false refresh=true"
-elif [ -n "$(setting_var VAR_HOTSPOT_SSID)" ]; then
-  echo "Mobile hotspot | bash='$0' param1=run param2=wifi param3=$(setting_var VAR_HOTSPOT_SSID) terminal=false refresh=true"
+if [ -n "$(setting_var VAR_HOTSPOT_SSID)" ]; then
+  echo -n "Mobile hotspot"
+  wifi_params="param2=wifi param3=$(setting_var VAR_HOTSPOT_SSID)"
+  if [ "$(route -n get default 2>/dev/null | awk '/gateway:/ {print $2}')" = "172.20.10.1" ]; then
+    echo -n "✓ "
+    wifi_params="param2=wifi-disconnect"
+  fi
+  echo "| bash='$0' param1=run $wifi_params terminal=false refresh=true"
 fi
 
 # Low power mode
-if $lowpower_available; then
-  if $lowpower_active; then
-    echo "Low power ✓ | bash='$0' param1=run param2=lowpower param3=0 terminal=false refresh=true"
-  else
-    echo "Low power | bash='$0' param1=run param2=lowpower param3=1 terminal=false refresh=true"
+if [ -n "$lowpower_state" ]; then
+  echo -n "Low power $lowpower_state" 
+  lowpower_op="1"
+  if [ "$lowpower_state" = "1" ]; then
+    lowpower_op="0"
+    echo -n "✓ "
   fi
+  echo "| bash='$0' param1=run param2=lowpower param3=$lowpower_op terminal=false refresh=true"
 fi
 
 # Hide all toolbar icons except the battery
+echo -n "Zen mode "
 if $hide_all; then
-  echo "Zen mode ✓ | bash='$0' param1=run param2=hide terminal=false refresh=true"
-else
-  echo "Zen mode | bash='$0' param1=run param2=hide terminal=false refresh=true"
+  echo -n "✓ "
 fi
+echo "| bash='$0' param1=run param2=hide terminal=false refresh=true"
 
 echo "---"
 
