@@ -46,7 +46,7 @@ if [ "$1" = "run" ]; then
     lock) "$HELPER" lock ;;
     mute) osascript -e 'set volume with output muted' ;;
     unmute) osascript -e 'set volume without output muted' ;;
-    lowpower) osascript -e 'do shell script "sudo pmset -b lowpowermode $2"' ;;
+    lowpower) osascript -e "do shell script \"sudo pmset -b lowpowermode $2\"" ;;
     awake) osascript -e 'tell application "Amphetamine" to start new session' ;;
     noawake) osascript -e 'tell application "Amphetamine" to end session' ;;
     ghclear) GH_HOST="$2" gh api --method PUT notifications >/dev/null && : > "$NOTIF_CACHE" ;;
