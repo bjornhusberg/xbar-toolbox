@@ -148,7 +148,7 @@ badge_count() {
   label=$(lsappinfo info -only StatusLabel -app "$asn" 2>/dev/null | sed -nE 's/.*"label"="([^"]*)".*/\1/p')
   case "$label" in
     ""|0) echo 0 ;;
-    *[!0-9]*) echo 1 ;;  # a badge without a number (e.g. a dot)
+    *[!0-9]*) echo "" ;;  # a badge without a number (e.g. a dot)
     *) echo "$label" ;;
   esac
 }
@@ -301,7 +301,7 @@ fi
 # no timer is running.
 toggl=$(~/bin/toggl)
 toggl_idle=false
-if is_running "Toggl Track" && [[ "$toggl" == *" stopped" ]]; then
+if is_running "Toggl Track" && [ "$(badge_count com.toggl.daneel)" = "0" ]; then
   toggl_idle=true
 fi
 
