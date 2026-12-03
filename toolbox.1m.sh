@@ -457,19 +457,12 @@ if [ -n "$lowpower_state" ]; then
   echo "$label | bash='$0' param1=run param2=lowpower param3=$lowpower_op terminal=false refresh=true"
 fi
 
-
-# Hide all toolbar icons except the battery
-echo -n "Zen mode "
-if $hide_all; then
-  echo -n "✓ "
-fi
-echo "| bash='$0' param1=run param2=hide terminal=false refresh=true"
-
-echo "---"
-
 # Headset
 if sidetone=$("$SIDETONE" 2>/dev/null); then
-  echo "Headset sidetone ($sidetone)"
+  echo -n "Headset sidetone "
+  if [ "$sidetone" != "0" ]; then
+    echo -n "✓ "
+  fi
   for level in 0 16 32 48 64 80 96 112 128; do
     tick=
     (( level == sidetone )) && tick=✓
@@ -478,4 +471,16 @@ if sidetone=$("$SIDETONE" 2>/dev/null); then
 fi
 
 # Keymap
-echo "Keyboard init | bash='$0' param1=run param2=keymap terminal=false"
+echo -n "Keyboard init "
+if [ -n "$(hidutil property --get "UserKeyMapping" | grep HIDKeyboardModifierMappingDst)" ]; then
+  echo -n "✓ "
+fi
+echo "| bash='$0' param1=run param2=keymap terminal=false refresh=true"
+
+# Hide all toolbar icons except the battery
+echo -n "Zen mode "
+if $hide_all; then
+  echo -n "✓ "
+fi
+echo "| bash='$0' param1=run param2=hide terminal=false refresh=true"
+
