@@ -200,7 +200,8 @@ get_teams_state() {
   # file's mtime to see that Teams is still writing.
   local logged last state
   [ $(( $(date +%s) - $(stat -f%m "$log") )) -lt 600 ] || return
-  last=$(tail -n 1 "$log" | cut -c1-19)
+  # Teams can leave a half-written last line, so take the last line with a complete timestamp.
+  last=$(tail -n 50 "$log" | grep -a -o '^20[0-9-]*T[0-9:]\{8\}' | tail -1)
   logged=$(date -j -f "%Y-%m-%dT%H:%M:%S" "${line:0:19}" +%s 2>/dev/null) || return
   last=$(date -j -f "%Y-%m-%dT%H:%M:%S" "$last" +%s 2>/dev/null) || return
   [ $(( last - logged )) -lt 600 ] || return
