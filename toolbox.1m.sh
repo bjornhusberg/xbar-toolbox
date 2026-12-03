@@ -457,6 +457,7 @@ if [ -n "$lowpower_state" ]; then
   echo "$label | bash='$0' param1=run param2=lowpower param3=$lowpower_op terminal=false refresh=true"
 fi
 
+
 # Hide all toolbar icons except the battery
 echo -n "Zen mode "
 if $hide_all; then
@@ -466,16 +467,15 @@ echo "| bash='$0' param1=run param2=hide terminal=false refresh=true"
 
 echo "---"
 
-# Keymap
-echo "Keymap | bash='$0' param1=run param2=keymap terminal=false"
-
 # Headset
 if sidetone=$("$SIDETONE" 2>/dev/null); then
-  echo "---"
-  echo "Headset sidetone"
+  echo "Headset sidetone ($sidetone)"
   for level in 0 16 32 48 64 80 96 112 128; do
     tick=
     (( level == sidetone )) && tick=✓
     echo "--$level $tick| bash='$0' param1=run param2=sidetone param3=$level terminal=false refresh=true"
   done
 fi
+
+# Keymap
+echo "Keyboard init | bash='$0' param1=run param2=keymap terminal=false"

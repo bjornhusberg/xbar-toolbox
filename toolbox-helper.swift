@@ -162,7 +162,7 @@ func renderIcon(_ a: [String]) -> String {
 
     // The battery only shows below 75% on battery power, or when nothing else is showing.
     let batteryLevel = Int(batteryState.split(separator: "-").last ?? "0") ?? 0
-    let lowOnBattery = batteryState.hasPrefix("battery-") && batteryLevel < 75
+    let lowOnBattery = batteryState.hasPrefix("battery-") && (batteryLevel < 75 || lowpowerActive)
     let otherIcons = awakeW > 0 || togglW > 0 || wifiW > 0 || audioW > 0 || copilotW > 0 || claudeW > 0 || mailW > 0 || githubW > 0 || teamsW > 0
     let batteryW = (batteryState != "none" && (lowOnBattery || !otherIcons)) ? 51 : 0
     let gap = 32
