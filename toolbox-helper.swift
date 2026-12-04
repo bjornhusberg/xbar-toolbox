@@ -26,8 +26,7 @@ let symbolSpecs: [String: (symbol: String, pointSize: CGFloat)] = [
     "mail": ("envelope.fill", 15),
     "wifi": ("wifi", 14),
     "hotspot": ("personalhotspot", 13),
-    "audio-speaker": ("speaker.wave.2.fill", 13),
-    "audio-headphones": ("headphones", 13),
+    "speaker": ("speaker.wave.2.fill", 13),
 ]
 
 // Brand logos are not SF Symbols, so they are drawn from SVG (size in points).
@@ -129,8 +128,8 @@ func renderIcon(_ a: [String]) -> String {
 
     var audio: NSBitmapImageRep? = nil
     var audioW = 0
-    if audioState != "none" {
-        audio = loadIcon("audio-\(audioState)")
+    if audioState == "speaker" {
+        audio = loadIcon("speaker")
         audioW = audio?.pixelsWide ?? 0
     }
 

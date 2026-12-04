@@ -410,10 +410,21 @@ if is_running "Docker Desktop"; then
   echo "Docker | bash='open' param1='-a' param2='Docker Desktop'"
 fi
 
+if is_running "Zscaler"; then
+  echo "Zscaler | bash='open' param1='-a' param2='Zscaler'"
+fi
+
 echo "---"
 
 # Lock screen
 echo "Lock screen | bash='$0' param1=run param2=lock terminal=false"
+
+# Keymap
+echo -n "Keyboard init "
+if [ -n "$(hidutil property --get "UserKeyMapping" | grep HIDKeyboardModifierMappingDst)" ]; then
+  echo -n "✓ "
+fi
+echo "| bash='$0' param1=run param2=keymap terminal=false refresh=true"
 
 # Sound
 echo -n "Sound on "
@@ -469,13 +480,6 @@ if sidetone=$("$SIDETONE" 2>/dev/null); then
     echo "--$level $tick| bash='$0' param1=run param2=sidetone param3=$level terminal=false refresh=true"
   done
 fi
-
-# Keymap
-echo -n "Keyboard init "
-if [ -n "$(hidutil property --get "UserKeyMapping" | grep HIDKeyboardModifierMappingDst)" ]; then
-  echo -n "✓ "
-fi
-echo "| bash='$0' param1=run param2=keymap terminal=false refresh=true"
 
 # Hide all toolbar icons except the battery
 echo -n "Zen mode "
