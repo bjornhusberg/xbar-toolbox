@@ -20,7 +20,7 @@ import Foundation
 
 // Base icons are SF Symbols, drawn on every render (a render is ~75 ms with all of them).
 let symbolSpecs: [String: (symbol: String, pointSize: CGFloat)] = [
-    "awake": ("eye.fill", 16),
+    "awake": ("sun.max.fill", 16),
     "toggl-idle": ("power.circle", 16),
     "teams": ("person.bubble.fill", 14),
     "mail": ("envelope.fill", 15),
