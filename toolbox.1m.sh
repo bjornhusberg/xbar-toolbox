@@ -474,9 +474,10 @@ if sidetone=$("$SIDETONE" 2>/dev/null); then
   if [ "$sidetone" != "0" ]; then
     echo -n "✓ "
   fi
+  echo "| refresh=true"
   for level in 0 16 32 48 64 80 96 112 128; do
-    tick=
-    (( level == sidetone )) && tick=✓
+    tick=""
+    (( level == sidetone )) && tick="✓ "
     echo "--$level $tick| bash='$0' param1=run param2=sidetone param3=$level terminal=false refresh=true"
   done
 fi
