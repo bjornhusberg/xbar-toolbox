@@ -459,13 +459,13 @@ fi
 
 # Low power mode
 if [ -n "$lowpower_state" ]; then
-  label="Low power"
+  echo -n "Low power "
   lowpower_op="1"
   if [ "$lowpower_state" = "true" ]; then
     lowpower_op="0"
-    label="Low power ✓"
+    echo -n "✓ "
   fi
-  echo "$label | bash='$0' param1=run param2=lowpower param3=$lowpower_op terminal=false refresh=true"
+  echo "| bash='$0' param1=run param2=lowpower param3=$lowpower_op terminal=false refresh=true"
 fi
 
 # Headset
