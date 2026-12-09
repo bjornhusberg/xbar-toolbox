@@ -27,6 +27,7 @@ let symbolSpecs: [String: (symbol: String, pointSize: CGFloat)] = [
     "wifi": ("wifi", 14),
     "hotspot": ("personalhotspot", 13),
     "speaker": ("speaker.wave.2.fill", 13),
+    "away": ("person.fill", 15),
 ]
 
 // Brand logos are not SF Symbols, so they are drawn from SVG (size in points).
@@ -152,23 +153,30 @@ func renderIcon(_ a: [String]) -> String {
 
     var teams: NSBitmapImageRep? = nil
     var teamsW = 0
-    let teamsAway = teamsState.contains("away")
     let teamsUnread = teamsState.contains("unread")
-    if teamsAway || teamsUnread {
+    if teamsUnread {
         teams = loadIcon("teams")
         teamsW = (teams?.pixelsWide ?? 0) + (teamsUnread ? 10 : 0)  // room for the unread badge
+    }
+
+    var away: NSBitmapImageRep? = nil
+    var awayW = 0
+    let awayActive = teamsState.contains("away")
+    if awayActive {
+        away = loadIcon("away")
+        awayW = away?.pixelsWide ?? 0
     }
 
     // The battery only shows below 75% on battery power, or when nothing else is showing.
     let batteryLevel = Int(batteryState.split(separator: "-").last ?? "0") ?? 0
     let lowOnBattery = batteryState.hasPrefix("battery-") && (batteryLevel < 75 || lowpowerActive)
-    let otherIcons = awakeW > 0 || togglW > 0 || wifiW > 0 || audioW > 0 || copilotW > 0 || claudeW > 0 || mailW > 0 || githubW > 0 || teamsW > 0
+    let otherIcons = awakeW > 0 || togglW > 0 || wifiW > 0 || audioW > 0 || copilotW > 0 || claudeW > 0 || mailW > 0 || githubW > 0 || teamsW > 0 || awayW > 0
     let batteryW = (batteryState != "none" && (lowOnBattery || !otherIcons)) ? 51 : 0
     let gap = 32
     var totalW = 0
     func addW(_ w: Int) { if w > 0 { totalW += (totalW > 0 ? gap : 0) + w } }
     // The battery is the leftmost icon
-    addW(batteryW); addW(awakeW); addW(togglW); addW(wifiW); addW(audioW); addW(copilotW); addW(claudeW); addW(mailW); addW(githubW); addW(teamsW)
+    addW(batteryW); addW(awakeW); addW(togglW); addW(wifiW); addW(audioW); addW(copilotW); addW(claudeW); addW(mailW); addW(githubW); addW(teamsW); addW(awayW)
     if totalW == 0 { totalW = 2 }  // nothing to show (no battery): a blank image instead of a crash
 
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: totalW, pixelsHigh: canvasH, bitsPerSample: 8,
@@ -338,8 +346,14 @@ func renderIcon(_ a: [String]) -> String {
 
     if let teams = teams, teamsW > 0 {
         if xPos > 0 { xPos += gap }
-        drawBadgedIcon(teams, at: xPos, tint: teamsAway ? disabledColor : nil, badge: teamsUnread ? amberBadge : nil)
+        drawBadgedIcon(teams, at: xPos, badge: amberBadge)
         xPos += teamsW
+    }
+
+    if let away = away, awayW > 0 {
+        if xPos > 0 { xPos += gap }
+        drawBadgedIcon(away, at: xPos, tint: disabledColor, badge: nil)
+        xPos += awayW
     }
 
     NSGraphicsContext.restoreGraphicsState()
